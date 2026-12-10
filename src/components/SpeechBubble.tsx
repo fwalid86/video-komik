@@ -6,11 +6,12 @@ import type {
   SpeakerId,
   StageAspectRatio,
 } from '../types/dialogue';
-import { tokenizeWords } from '../utils/ttsEngine';
+import { isLeftCharacterSpeaker, tokenizeWords } from '../utils/ttsEngine';
 
 interface SpeechBubbleProps {
   lineId: string;
   speaker: SpeakerId;
+  speakerDisplayName?: string;
   mood: CharacterMood;
   cameraShot: CameraShotType;
   text: string;
@@ -23,6 +24,7 @@ interface SpeechBubbleProps {
 export function SpeechBubble({
   lineId,
   speaker,
+  speakerDisplayName,
   mood,
   cameraShot,
   text,
@@ -33,37 +35,67 @@ export function SpeechBubble({
 }: SpeechBubbleProps) {
   const shouldRender =
     visible &&
-    (speaker === 'raka' || speaker === 'nadia') &&
+    speaker !== 'none' &&
     text.trim().length > 0;
 
-  const isRaka = speaker === 'raka';
-  const isEnergetic = mood === 'panic' || mood === 'dramatic';
-  const isScared = mood === 'scared';
+  const isLeft = isLeftCharacterSpeaker(speaker);
+  const isEnergetic =
+    mood === 'panic' ||
+    mood === 'panik' ||
+    mood === 'dramatic' ||
+    mood === 'glare' ||
+    mood === 'melotot' ||
+    mood === 'kesal' ||
+    mood === 'punchline';
+  const isScared = mood === 'scared' || mood === 'pasrah' || mood === 'canggung';
+  const isSweet = mood === 'awww';
+  const isSuspicious = mood === 'curiga';
   const isVertical = aspectRatio === '9:16';
   const isCloseup =
-    cameraShot === 'closeup-raka' || cameraShot === 'closeup-nadia';
+    cameraShot === 'closeup-raka' ||
+    cameraShot === 'closeup-nadia' ||
+    cameraShot === 'closeup-suami' ||
+    cameraShot === 'closeup-istri' ||
+    cameraShot === 'punchline-zoom' ||
+    cameraShot === 'camera-fourth-wall';
 
   const words = useMemo(() => tokenizeWords(text), [text]);
+
+  const resolvedName =
+    speakerDisplayName ||
+    (speaker === 'raka'
+      ? 'Raka'
+      : speaker === 'nadia'
+      ? 'Nadia'
+      : speaker === 'suami'
+      ? 'Suami'
+      : speaker === 'istri'
+      ? 'Istri'
+      : '');
 
   // In 16:9 close-up shots, keep bubble to the side opposite the zoomed face so face stays clear
   const positionClass = isVertical
     ? `top-[5%] inset-x-[6%] ${
-        isRaka ? 'origin-bottom-left' : 'origin-bottom-right'
+        isLeft ? 'origin-bottom-left' : 'origin-bottom-right'
       }`
     : isCloseup
     ? `top-[7%] max-w-[44%] ${
-        isRaka
+        isLeft
           ? 'right-[5%] origin-bottom-left'
           : 'left-[5%] origin-bottom-right'
       }`
     : `top-[5%] sm:top-[7%] max-w-[82%] sm:max-w-[46%] md:max-w-[43%] ${
-        isRaka
+        isLeft
           ? 'left-[4%] sm:left-[6%] origin-bottom-left'
           : 'right-[4%] sm:right-[6%] origin-bottom-right'
       }`;
 
   const bubbleBg = isScared
     ? '#F3F6FA'
+    : isSweet
+    ? '#FFF7FA'
+    : isSuspicious
+    ? '#FEFCE8'
     : isEnergetic
     ? '#FFFDF4'
     : '#FFFDF9';
@@ -81,7 +113,7 @@ export function SpeechBubble({
             initial={{ opacity: 0, scale: 0.86, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 8 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             className={`absolute ${positionClass}`}
           >
             <div
@@ -94,7 +126,7 @@ export function SpeechBubble({
                   : 'rounded-[22px]'
               }`}
             >
-              {/* Dramatic comic corner burst marks when Raka panics */}
+              {/* Dramatic comic corner burst marks when yelling / glaring / punchline */}
               {isEnergetic && (
                 <svg
                   className="pointer-events-none absolute -top-3.5 -right-3.5 h-7 w-7 text-[#D9482B]"
@@ -117,12 +149,16 @@ export function SpeechBubble({
                   className={
                     isScared
                       ? 'text-[#334155]'
-                      : isRaka
+                      : isLeft
+                      ? speaker === 'suami'
+                        ? 'text-[#1D4ED8]'
+                        : 'text-[#D9482B]'
+                      : speaker === 'istri'
                       ? 'text-[#D9482B]'
                       : 'text-[#2D6A4F]'
                   }
                 >
-                  {isRaka ? 'Raka' : 'Nadia'}
+                  {resolvedName}
                 </span>
                 {sfxCue && (
                   <>
@@ -174,7 +210,7 @@ export function SpeechBubble({
               {!isVertical && isCloseup ? (
                 <svg
                   className={`absolute top-8 h-6 w-5 ${
-                    isRaka ? '-left-[19px]' : '-right-[19px] -scale-x-100'
+                    isLeft ? '-left-[19px]' : '-right-[19px] -scale-x-100'
                   }`}
                   viewBox="0 0 20 24"
                   fill="none"
@@ -191,7 +227,7 @@ export function SpeechBubble({
               ) : (
                 <svg
                   className={`absolute -bottom-[19px] h-5 w-7 ${
-                    isRaka
+                    isLeft
                       ? isVertical
                         ? 'left-10'
                         : 'left-7 sm:left-10'

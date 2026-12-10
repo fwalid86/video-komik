@@ -1,7 +1,8 @@
-import { STAGE_ASSETS } from '../components/CharacterStage';
+import { isObjectShot, resolveLineSprites, STAGE_ASSETS } from '../components/CharacterStage';
 import type {
   BackgroundScene,
   CameraShotType,
+  ComicProject,
   DialogueLine,
   StageAspectRatio,
 } from '../types/dialogue';
@@ -14,6 +15,8 @@ import {
   stopBacksound,
 } from './soundEffects';
 import {
+  isLeftCharacterSpeaker,
+  isRightCharacterSpeaker,
   prepareBatchRoleVoices,
   speakWithWordSync,
   tokenizeWords,
@@ -22,6 +25,7 @@ import {
 } from './ttsEngine';
 
 export interface VideoExportOptions {
+  project: ComicProject;
   lines: DialogueLine[];
   aspectRatio: StageAspectRatio;
   fixedBackground?: BackgroundScene;
@@ -121,14 +125,14 @@ function pickRecorderMimeType(): string {
   return '';
 }
 
-function isObjectShot(
-  shot: CameraShotType
-): shot is keyof typeof STAGE_ASSETS.objectShots {
+function isCloseupShot(shot: CameraShotType): boolean {
   return (
-    shot === 'object-book' ||
-    shot === 'object-printer' ||
-    shot === 'object-pdf' ||
-    shot === 'object-lamp'
+    shot === 'closeup-raka' ||
+    shot === 'closeup-nadia' ||
+    shot === 'closeup-suami' ||
+    shot === 'closeup-istri' ||
+    shot === 'punchline-zoom' ||
+    shot === 'camera-fourth-wall'
   );
 }
 
@@ -162,9 +166,10 @@ export function exportStageVideo(options: VideoExportOptions): {
 
   const promise = (async (): Promise<VideoExportResult> => {
     const {
+      project,
       lines,
       aspectRatio,
-      fixedBackground = 'courtyard',
+      fixedBackground = project.scenes[0]?.id ?? 'courtyard',
       autoSwitchScene,
       ttsMode,
       rakaGeminiVoice,
@@ -179,24 +184,39 @@ export function exportStageVideo(options: VideoExportOptions): {
     const isVertical = aspectRatio === '9:16';
     const width = isVertical ? 720 : 1280;
     const height = isVertical ? 1280 : 720;
+    const isPasutri = project.castMode === 'pasutri';
 
     // Trigger audio graph resume synchronously inside user gesture call stack
     const exportAudioPromise = prepareExportAudioGraph();
 
     const uniqueSpriteUrls = Array.from(
-      new Set([
-        ...Object.values(STAGE_ASSETS.rakaSprites),
-        ...Object.values(STAGE_ASSETS.nadiaSprites),
-      ])
+      new Set(
+        isPasutri
+          ? [
+              ...Object.values(STAGE_ASSETS.suamiSprites),
+              ...Object.values(STAGE_ASSETS.istriSprites),
+            ]
+          : [
+              ...Object.values(STAGE_ASSETS.rakaSprites),
+              ...Object.values(STAGE_ASSETS.nadiaSprites),
+            ]
+      )
     );
 
-    const objectShotEntries = Object.entries(STAGE_ASSETS.objectShots);
+    const bgEntries = Object.entries(STAGE_ASSETS.backgrounds);
+    const objectShotEntries = isPasutri
+      ? []
+      : Object.entries(STAGE_ASSETS.objectShots);
 
-    const [exportAudio, courtyardImg, libraryImg, objectImages, spriteResults] =
+    const [exportAudio, bgImages, objectImages, spriteResults] =
       await Promise.all([
         exportAudioPromise,
-        loadImage(STAGE_ASSETS.backgrounds.courtyard.src),
-        loadImage(STAGE_ASSETS.backgrounds.library.src),
+        Promise.all(
+          bgEntries.map(async ([key, bg]) => {
+            const img = await loadImage(bg.src);
+            return [key, img] as const;
+          })
+        ),
         Promise.all(
           objectShotEntries.map(async ([key, obj]) => {
             const img = await loadImage(obj.src);
@@ -213,6 +233,7 @@ export function exportStageVideo(options: VideoExportOptions): {
       ]);
 
     stopKeepaliveFn = exportAudio.stopKeepalive;
+    const bgMap = new Map<string, HTMLImageElement>(bgImages);
     const objectShotMap = new Map<string, HTMLImageElement>(objectImages);
     const spriteMap = new Map<string, HTMLImageElement>(spriteResults);
 
@@ -221,7 +242,6 @@ export function exportStageVideo(options: VideoExportOptions): {
       throw new Error('Ekspor dibatalkan');
     }
 
-    // Batch-prepare all character voices in at most 2 API requests (1 Raka + 1 Nadia)
     let effectiveTtsMode: TtsEngineMode = ttsMode;
     let voiceWarning: string | undefined;
 
@@ -229,7 +249,7 @@ export function exportStageVideo(options: VideoExportOptions): {
       onProgress({
         currentLine: 1,
         totalLines: lines.length,
-        actLabel: 'Menyiapkan suara dialog per karakter (2 permintaan)...',
+        actLabel: 'Menyiapkan suara ekspresif & cache permanen...',
       });
       try {
         await prepareBatchRoleVoices({
@@ -244,10 +264,18 @@ export function exportStageVideo(options: VideoExportOptions): {
             }),
         });
       } catch (err) {
-        if (err instanceof TtsApiError && (err.status === 429 || err.status === 503)) {
-          effectiveTtsMode = 'browser';
+        if (
+          err instanceof TtsApiError &&
+          (err.status === 422 ||
+            err.status === 429 ||
+            err.status === 503 ||
+            err.code === 'NO_API_KEY' ||
+            err.code === 'QUOTA_EXHAUSTED')
+        ) {
           voiceWarning =
-            'Kuota AI TTS penuh, jadi video hanya merekam backsound & efek suara (suara browser tidak ikut terekam oleh browser).';
+            err.code === 'NO_API_KEY'
+              ? 'GEMINI_API_KEY belum dikonfigurasi; dialog yang sudah tersimpan di cache tetap memakai suara AI, sisanya memakai cadangan.'
+              : 'Sebagian suara belum terunduh karena batas kuota; dialog yang sudah tersimpan di cache tetap memakai suara AI ekspresif.';
         } else {
           stopKeepaliveFn();
           throw err;
@@ -304,6 +332,7 @@ export function exportStageVideo(options: VideoExportOptions): {
       : fixedBackground;
     let activeWordIndex = -1;
     let isBubbleVisible = true;
+    let isPrePause = false;
     let lineStartTime = performance.now();
     const startTime = performance.now();
 
@@ -311,28 +340,32 @@ export function exportStageVideo(options: VideoExportOptions): {
       if (cancelled) return;
       const nowMs = performance.now();
       const t = (nowMs - startTime) / 1000;
-      const lineElapsed = Math.min(1, (nowMs - lineStartTime) / 4500);
+      const lineElapsedSec = (nowMs - lineStartTime) / 1000;
+      const lineElapsed = Math.min(1, lineElapsedSec / 4.5);
       ctx.clearRect(0, 0, width, height);
 
       const shot = currentLine.cameraShot ?? 'wide';
-      const objectMode = isObjectShot(shot);
+      const objectMode = !isPasutri && isObjectShot(shot);
 
-      const isRakaSpeaking =
+      const isLeftSpeaking =
         isBubbleVisible &&
-        currentLine.speaker === 'raka' &&
+        !isPrePause &&
+        isLeftCharacterSpeaker(currentLine.speaker) &&
         currentLine.text.trim().length > 0;
-      const isNadiaSpeaking =
+      const isRightSpeaking =
         isBubbleVisible &&
-        currentLine.speaker === 'nadia' &&
+        !isPrePause &&
+        isRightCharacterSpeaker(currentLine.speaker) &&
         currentLine.text.trim().length > 0;
 
-      const rakaRaw = STAGE_ASSETS.rakaSprites[currentLine.rakaExpression];
-      const nadiaRaw = STAGE_ASSETS.nadiaSprites[currentLine.nadiaExpression];
-      const rakaImg = spriteMap.get(rakaRaw)!;
-      const nadiaImg = spriteMap.get(nadiaRaw)!;
+      const { leftSrc, rightSrc } = resolveLineSprites(
+        project.castMode,
+        currentLine
+      );
+      const leftImg = spriteMap.get(leftSrc)!;
+      const rightImg = spriteMap.get(rightSrc)!;
 
       if (objectMode) {
-        // OBJECT INSERT SHOT WITH SUBTLE PUSH-IN + SPEAKER CORNER INSET
         const objImg = objectShotMap.get(shot)!;
         const pushScale = 1 + lineElapsed * 0.045;
         ctx.save();
@@ -348,11 +381,11 @@ export function exportStageVideo(options: VideoExportOptions): {
         ctx.fillStyle = grad;
         ctx.fillRect(0, height - 140, width, 140);
 
-        if (isRakaSpeaking || isNadiaSpeaking) {
+        if (isLeftSpeaking || isRightSpeaking) {
           const insetSize = isVertical ? 120 : 124;
-          const ix = isRakaSpeaking ? 22 : width - insetSize - 22;
+          const ix = isLeftSpeaking ? 22 : width - insetSize - 22;
           const iy = height - insetSize - 22;
-          const speakerImg = isRakaSpeaking ? rakaImg : nadiaImg;
+          const speakerImg = isLeftSpeaking ? leftImg : rightImg;
 
           ctx.save();
           ctx.fillStyle = '#18181B';
@@ -384,30 +417,47 @@ export function exportStageVideo(options: VideoExportOptions): {
           ctx.restore();
         }
       } else {
-        // WIDE OR FACE CLOSE-UP CAMERA RIG
+        // WIDE, CLOSE-UP, OR PUNCHLINE ZOOM CAMERA RIG
+        const isZoomLeft =
+          shot === 'closeup-raka' ||
+          shot === 'closeup-suami' ||
+          ((shot === 'punchline-zoom' || shot === 'camera-fourth-wall') &&
+            isLeftCharacterSpeaker(currentLine.speaker));
+        const isZoomRight =
+          shot === 'closeup-nadia' ||
+          shot === 'closeup-istri' ||
+          (shot === 'punchline-zoom' &&
+            isRightCharacterSpeaker(currentLine.speaker));
+        const isPunchZoom =
+          shot === 'punchline-zoom' || shot === 'camera-fourth-wall';
+        const zoomScale = isPunchZoom
+          ? isVertical
+            ? 1.88
+            : 1.92
+          : isVertical
+          ? 1.72
+          : 1.75;
+
         ctx.save();
-        if (shot === 'closeup-raka') {
+        if (isZoomLeft) {
           const ox = width * (isVertical ? 0.24 : 0.23);
           const oy = height * (isVertical ? 0.66 : 0.5);
           const tx = width * (isVertical ? 0.14 : 0.09);
           const ty = height * (isVertical ? -0.1 : 0.04);
-          const sc = isVertical ? 1.72 : 1.75;
           ctx.translate(ox + tx, oy + ty);
-          ctx.scale(sc, sc);
+          ctx.scale(zoomScale, zoomScale);
           ctx.translate(-ox, -oy);
-        } else if (shot === 'closeup-nadia') {
+        } else if (isZoomRight) {
           const ox = width * (isVertical ? 0.76 : 0.77);
           const oy = height * (isVertical ? 0.66 : 0.5);
           const tx = width * (isVertical ? -0.14 : -0.09);
           const ty = height * (isVertical ? -0.1 : 0.04);
-          const sc = isVertical ? 1.72 : 1.75;
           ctx.translate(ox + tx, oy + ty);
-          ctx.scale(sc, sc);
+          ctx.scale(zoomScale, zoomScale);
           ctx.translate(-ox, -oy);
         }
 
-        // LAYER 1: Static locked background
-        const bgImg = currentBg === 'courtyard' ? courtyardImg : libraryImg;
+        const bgImg = bgMap.get(currentBg) ?? bgMap.values().next().value!;
         ctx.save();
         if (currentLine.backsound === 'suspense') {
           ctx.filter = 'brightness(0.82) contrast(1.06)';
@@ -421,7 +471,12 @@ export function exportStageVideo(options: VideoExportOptions): {
         ctx.fillStyle = grad;
         ctx.fillRect(0, height - 140, width, 140);
 
-        // LAYER 2: Animated Cut-Out Characters
+        const isKaburEnding =
+          isPasutri &&
+          (currentLine.stageAction === 'kabur-bantal' ||
+            currentLine.stageAction === 'lempar-bantal' ||
+            currentLine.suamiExpression === 'kabur');
+
         const drawCharacter = (
           img: HTMLImageElement,
           side: 'left' | 'right',
@@ -446,47 +501,102 @@ export function exportStageVideo(options: VideoExportOptions): {
           let offsetX = 0;
           let offsetY = 0;
           let rot = 0;
+          let alpha = 1;
           const scale = speaking ? 1.045 : dimmed ? 0.975 : 1.0;
 
           if (side === 'left') {
-            const expr = currentLine.rakaExpression;
-            if (expr === 'scared') {
-              offsetX = Math.sin(t * 34) * 3;
-              offsetY = -Math.abs(Math.sin(t * 20)) * 2.5;
-              rot = Math.sin(t * 28) * 0.014;
-            } else if (speaking && (expr === 'panic' || expr === 'dramatic')) {
-              offsetX = Math.sin(t * 26) * 4;
-              offsetY = -Math.abs(Math.sin(t * 14)) * 10;
-              rot = Math.sin(t * 22) * 0.025;
-            } else if (expr === 'sheepish') {
-              offsetX = Math.sin(t * 3) * 2;
-              offsetY = -Math.abs(Math.sin(t * 3)) * 3;
-              rot = Math.sin(t * 3) * 0.015;
-            } else if (speaking) {
-              offsetY = -Math.abs(Math.sin(t * 9.5)) * 8;
-              rot = Math.sin(t * 6) * 0.015;
+            if (isPasutri) {
+              if (isKaburEnding) {
+                const dashP = Math.min(1, Math.max(0, (lineElapsedSec - 0.3) / 1.1));
+                offsetX = -dashP * width * 0.65;
+                offsetY = -Math.sin(dashP * Math.PI) * 18;
+                rot = -dashP * 0.2;
+                alpha = Math.max(0, 1 - Math.max(0, (dashP - 0.6) / 0.4));
+              } else if (currentLine.suamiExpression === 'panik') {
+                offsetX = Math.sin(t * 26) * 4;
+                offsetY = -Math.abs(Math.sin(t * 14)) * 9;
+                rot = Math.sin(t * 22) * 0.022;
+              } else if (currentLine.suamiExpression === 'canggung') {
+                offsetX = Math.sin(t * 3) * 2;
+                offsetY = -Math.abs(Math.sin(t * 3)) * 3;
+                rot = Math.sin(t * 3) * 0.015;
+              } else if (currentLine.suamiExpression === 'sok-bijak') {
+                offsetY = -Math.abs(Math.sin(t * 5)) * 6;
+                rot = Math.sin(t * 4) * 0.022;
+              } else if (currentLine.suamiExpression === 'pasrah') {
+                offsetY = Math.sin(t * 2.2) * 3.5;
+                rot = -0.015 + Math.sin(t * 2.2) * 0.008;
+              } else if (speaking) {
+                offsetY = -Math.abs(Math.sin(t * 8.5)) * 6;
+                rot = Math.sin(t * 5) * 0.015;
+              } else {
+                offsetY = -Math.sin(t * 1.8) * 3;
+                rot = Math.sin(t * 1.8) * 0.005;
+              }
             } else {
-              offsetY = -Math.sin(t * 1.8) * 3.5;
-              rot = Math.sin(t * 1.8) * 0.006;
+              const expr = currentLine.rakaExpression;
+              if (expr === 'scared') {
+                offsetX = Math.sin(t * 34) * 3;
+                offsetY = -Math.abs(Math.sin(t * 20)) * 2.5;
+                rot = Math.sin(t * 28) * 0.014;
+              } else if (speaking && (expr === 'panic' || expr === 'dramatic')) {
+                offsetX = Math.sin(t * 26) * 4;
+                offsetY = -Math.abs(Math.sin(t * 14)) * 10;
+                rot = Math.sin(t * 22) * 0.025;
+              } else if (expr === 'sheepish') {
+                offsetX = Math.sin(t * 3) * 2;
+                offsetY = -Math.abs(Math.sin(t * 3)) * 3;
+                rot = Math.sin(t * 3) * 0.015;
+              } else if (speaking) {
+                offsetY = -Math.abs(Math.sin(t * 9.5)) * 8;
+                rot = Math.sin(t * 6) * 0.015;
+              } else {
+                offsetY = -Math.sin(t * 1.8) * 3.5;
+                rot = Math.sin(t * 1.8) * 0.006;
+              }
             }
           } else {
-            const expr = currentLine.nadiaExpression;
-            if (expr === 'exasperated') {
-              offsetY = Math.sin(t * 2.5) * 3.5;
-              rot = Math.sin(t * 2.5) * 0.018;
-            } else if (expr === 'smirk') {
-              offsetY = -Math.abs(Math.sin(t * 4)) * 4;
-              rot = -0.02 + Math.sin(t * 4) * 0.008;
-            } else if (speaking) {
-              offsetY = -Math.abs(Math.sin(t * 3.5)) * 3;
-              rot = Math.sin(t * 3.5) * 0.012;
+            if (isPasutri) {
+              if (speaking && currentLine.istriExpression === 'melotot') {
+                offsetX = Math.sin(t * 24) * 3.5;
+                offsetY = -Math.abs(Math.sin(t * 12)) * 9;
+                rot = Math.sin(t * 18) * 0.024;
+              } else if (speaking && currentLine.istriExpression === 'awww') {
+                offsetY = -Math.abs(Math.sin(t * 4.5)) * 5;
+                rot = Math.sin(t * 3.5) * 0.018;
+              } else if (currentLine.istriExpression === 'curiga') {
+                offsetX = -3;
+                offsetY = -Math.abs(Math.sin(t * 3)) * 2.5;
+                rot = -0.02;
+              } else if (currentLine.istriExpression === 'kesal') {
+                offsetY = Math.sin(t * 4.5) * 4;
+                rot = Math.sin(t * 4.5) * 0.018;
+              } else if (speaking) {
+                offsetY = -Math.abs(Math.sin(t * 5)) * 4;
+                rot = Math.sin(t * 4) * 0.012;
+              } else {
+                offsetY = -Math.sin(t * 1.6) * 2.5;
+              }
             } else {
-              offsetY = -Math.sin(t * 1.5) * 2.5;
-              rot = Math.sin(t * 1.5) * -0.004;
+              const expr = currentLine.nadiaExpression;
+              if (expr === 'exasperated') {
+                offsetY = Math.sin(t * 2.5) * 3.5;
+                rot = Math.sin(t * 2.5) * 0.018;
+              } else if (expr === 'smirk') {
+                offsetY = -Math.abs(Math.sin(t * 4)) * 4;
+                rot = -0.02 + Math.sin(t * 4) * 0.008;
+              } else if (speaking) {
+                offsetY = -Math.abs(Math.sin(t * 3.5)) * 3;
+                rot = Math.sin(t * 3.5) * 0.012;
+              } else {
+                offsetY = -Math.sin(t * 1.5) * 2.5;
+                rot = Math.sin(t * 1.5) * -0.004;
+              }
             }
           }
 
           ctx.save();
+          ctx.globalAlpha = alpha;
           ctx.translate(baseX + offsetX, baseY + offsetY);
           ctx.rotate(rot);
           ctx.scale(scale, scale);
@@ -502,18 +612,39 @@ export function exportStageVideo(options: VideoExportOptions): {
           ctx.restore();
         };
 
-        if (isRakaSpeaking) {
-          drawCharacter(nadiaImg, 'right', false, true);
-          drawCharacter(rakaImg, 'left', true, false);
-        } else if (isNadiaSpeaking) {
-          drawCharacter(rakaImg, 'left', false, true);
-          drawCharacter(nadiaImg, 'right', true, false);
+        if (isLeftSpeaking) {
+          drawCharacter(rightImg, 'right', false, true);
+          drawCharacter(leftImg, 'left', true, false);
+        } else if (isRightSpeaking) {
+          drawCharacter(leftImg, 'left', false, true);
+          drawCharacter(rightImg, 'right', true, false);
         } else {
-          drawCharacter(rakaImg, 'left', false, false);
-          drawCharacter(nadiaImg, 'right', false, false);
+          drawCharacter(leftImg, 'left', false, false);
+          drawCharacter(rightImg, 'right', false, false);
         }
 
         ctx.restore();
+
+        // Flying Throw Pillow when Istri throws pillow
+        if (isPasutri && currentLine.stageAction === 'lempar-bantal') {
+          const p = Math.min(1, Math.max(0, lineElapsedSec / 1.1));
+          if (p < 1) {
+            const px =
+              width * (isVertical ? 0.72 : 0.7) - p * width * 0.56;
+            const py =
+              height * (isVertical ? 0.65 : 0.58) - Math.sin(p * Math.PI) * (height * 0.16);
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(-p * 5.2);
+            ctx.fillStyle = '#FDE68A';
+            ctx.strokeStyle = '#18181B';
+            ctx.lineWidth = 4;
+            drawRoundedRectPath(ctx, -30, -24, 60, 48, 12);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
       }
 
       if (
@@ -523,29 +654,133 @@ export function exportStageVideo(options: VideoExportOptions): {
         currentLine.sfxCue
       ) {
         ctx.save();
-        ctx.font = `800 ${isVertical ? 34 : 30}px "Bricolage Grotesque", sans-serif`;
+        ctx.font = `800 ${isVertical ? 32 : 30}px "Bricolage Grotesque", sans-serif`;
         ctx.textAlign = 'center';
         ctx.lineWidth = 6;
         ctx.strokeStyle = '#18181B';
         ctx.fillStyle = '#FFFDF7';
-        const cueY = isVertical ? height * 0.25 : height * 0.18;
+        const cueY = currentLine.endingCardText
+          ? isVertical
+            ? height * 0.14
+            : height * 0.12
+          : isVertical
+          ? height * 0.25
+          : height * 0.18;
         ctx.strokeText(currentLine.sfxCue, width / 2, cueY);
         ctx.fillText(currentLine.sfxCue, width / 2, cueY);
+        ctx.restore();
+      }
+
+      // Comedic 1-2s Pre-Punchline Anticipation Bubble ("...")
+      if (isPrePause && currentLine.speaker !== 'none') {
+        const isLeft = isLeftCharacterSpeaker(currentLine.speaker);
+        const dotW = 92;
+        const dotH = 54;
+        const dx = isVertical
+          ? isLeft
+            ? width * 0.1
+            : width - dotW - width * 0.1
+          : isLeft
+          ? width * 0.14
+          : width - dotW - width * 0.14;
+        const dy = isVertical ? height * 0.18 : height * 0.14;
+
+        ctx.save();
+        ctx.fillStyle = '#18181B';
+        drawRoundedRectPath(ctx, dx + 4, dy + 5, dotW, dotH, 16);
+        ctx.fill();
+
+        ctx.fillStyle = '#FFFDF7';
+        ctx.strokeStyle = '#18181B';
+        ctx.lineWidth = 4;
+        drawRoundedRectPath(ctx, dx, dy, dotW, dotH, 16);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = `800 28px "Bricolage Grotesque", sans-serif`;
+        ctx.fillStyle = '#18181B';
+        ctx.textAlign = 'center';
+        ctx.fillText('...', dx + dotW / 2, dy + 35);
+        ctx.restore();
+      }
+
+      // Ending Punchline Text Card Overlay
+      if (currentLine.endingCardText) {
+        const cardW = isVertical ? width * 0.88 : width * 0.72;
+        const cardPadX = 28;
+        const cardPadY = 24;
+        const cardFont = isVertical ? 28 : 26;
+        const cardLineH = cardFont * 1.35;
+        ctx.font = `800 ${cardFont}px "Bricolage Grotesque", sans-serif`;
+
+        const cardWords = currentLine.endingCardText.split(' ');
+        const cardLines: string[] = [];
+        let curr = '';
+        for (const w of cardWords) {
+          const test = curr ? `${curr} ${w}` : w;
+          if (ctx.measureText(test).width > cardW - cardPadX * 2 && curr) {
+            cardLines.push(curr);
+            curr = w;
+          } else {
+            curr = test;
+          }
+        }
+        if (curr) cardLines.push(curr);
+
+        const cardH = cardPadY * 2 + cardLines.length * cardLineH;
+        const cx = (width - cardW) / 2;
+        const cy = isVertical ? height * 0.23 : height * 0.22;
+
+        ctx.save();
+        ctx.fillStyle = '#18181B';
+        drawRoundedRectPath(ctx, cx + 6, cy + 7, cardW, cardH, 20);
+        ctx.fill();
+
+        ctx.fillStyle = '#FFFDF4';
+        ctx.strokeStyle = '#18181B';
+        ctx.lineWidth = 4.5;
+        drawRoundedRectPath(ctx, cx, cy, cardW, cardH, 20);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#18181B';
+        ctx.textAlign = 'center';
+        cardLines.forEach((txt, idx) => {
+          ctx.fillText(
+            txt,
+            width / 2,
+            cy + cardPadY + cardFont + idx * cardLineH
+          );
+        });
         ctx.restore();
       }
 
       // LAYER 3: Conditional Word-Highlighted Comic Speech Bubble
       if (
         isBubbleVisible &&
-        (currentLine.speaker === 'raka' || currentLine.speaker === 'nadia') &&
+        !isPrePause &&
+        currentLine.speaker !== 'none' &&
         currentLine.text.trim().length > 0
       ) {
-        const isRaka = currentLine.speaker === 'raka';
+        const isLeft = isLeftCharacterSpeaker(currentLine.speaker);
+        const speakerName = isLeft
+          ? project.leftCharacter.name
+          : project.rightCharacter.name;
         const isEnergetic =
-          currentLine.mood === 'panic' || currentLine.mood === 'dramatic';
-        const isScared = currentLine.mood === 'scared';
-        const isCloseup =
-          shot === 'closeup-raka' || shot === 'closeup-nadia';
+          currentLine.mood === 'panic' ||
+          currentLine.mood === 'panik' ||
+          currentLine.mood === 'dramatic' ||
+          currentLine.mood === 'glare' ||
+          currentLine.mood === 'melotot' ||
+          currentLine.mood === 'kesal' ||
+          currentLine.mood === 'punchline';
+        const isScared =
+          currentLine.mood === 'scared' ||
+          currentLine.mood === 'pasrah' ||
+          currentLine.mood === 'canggung';
+        const isSweet = currentLine.mood === 'awww';
+        const isSuspicious = currentLine.mood === 'curiga';
+        const isCloseup = isCloseupShot(shot);
 
         const bubbleW = isVertical ? width * 0.86 : width * 0.44;
         const padX = 24;
@@ -582,16 +817,20 @@ export function exportStageVideo(options: VideoExportOptions): {
         const bx = isVertical
           ? (width - bubbleW) / 2
           : isCloseup
-          ? isRaka
+          ? isLeft
             ? width - bubbleW - width * 0.05
             : width * 0.05
-          : isRaka
+          : isLeft
           ? width * 0.055
           : width - bubbleW - width * 0.055;
         const by = isVertical ? height * 0.06 : height * 0.07;
 
         const bubbleFill = isScared
           ? '#F3F6FA'
+          : isSweet
+          ? '#FFF7FA'
+          : isSuspicious
+          ? '#FEFCE8'
           : isEnergetic
           ? '#FFFDF4'
           : '#FFFDF9';
@@ -608,12 +847,11 @@ export function exportStageVideo(options: VideoExportOptions): {
         ctx.fill();
         ctx.stroke();
 
-        // Tail: sideways for 16:9 closeups, downward otherwise
         if (!isVertical && isCloseup) {
           const tailTopY = by + 34;
           const tailTipY = tailTopY + 12;
-          const tailBaseX = isRaka ? bx + 2 : bx + bubbleW - 2;
-          const tailTipX = isRaka ? bx - 22 : bx + bubbleW + 22;
+          const tailBaseX = isLeft ? bx + 2 : bx + bubbleW - 2;
+          const tailTipX = isLeft ? bx - 22 : bx + bubbleW + 22;
           ctx.beginPath();
           ctx.moveTo(tailBaseX, tailTopY);
           ctx.lineTo(tailTipX, tailTipY);
@@ -630,8 +868,8 @@ export function exportStageVideo(options: VideoExportOptions): {
           ctx.lineWidth = 4;
           ctx.stroke();
         } else {
-          const tailBaseX = isRaka ? bx + 54 : bx + bubbleW - 54;
-          const tailTipX = isRaka ? tailBaseX - 10 : tailBaseX + 10;
+          const tailBaseX = isLeft ? bx + 54 : bx + bubbleW - 54;
+          const tailTipX = isLeft ? tailBaseX - 10 : tailBaseX + 10;
           const tailTopY = by + bubbleH - 2;
           const tailTipY = by + bubbleH + 24;
           ctx.beginPath();
@@ -654,14 +892,12 @@ export function exportStageVideo(options: VideoExportOptions): {
         ctx.font = `700 17px "Plus Jakarta Sans", sans-serif`;
         ctx.fillStyle = isScared
           ? '#334155'
-          : isRaka
-          ? '#D9482B'
-          : '#2D6A4F';
+          : isLeft
+          ? project.leftCharacter.accentColor
+          : project.rightCharacter.accentColor;
         const headerLabel = currentLine.sfxCue
-          ? `${isRaka ? 'Raka' : 'Nadia'} · ${currentLine.sfxCue}`
-          : isRaka
-          ? 'Raka'
-          : 'Nadia';
+          ? `${speakerName} · ${currentLine.sfxCue}`
+          : speakerName;
         ctx.fillText(headerLabel, bx + padX, by + padY + 14);
 
         ctx.font = `${isEnergetic ? '700' : '600'} ${fontSize}px "Plus Jakarta Sans", sans-serif`;
@@ -703,7 +939,6 @@ export function exportStageVideo(options: VideoExportOptions): {
     recorder.start(250);
     activeRaf = window.requestAnimationFrame(renderFrame);
 
-    // Give MediaRecorder audio/video tracks 150ms to initialize cleanly before first line
     await new Promise((r) => window.setTimeout(r, 150));
 
     for (let i = 0; i < lines.length; i++) {
@@ -730,6 +965,19 @@ export function exportStageVideo(options: VideoExportOptions): {
       }
 
       if (line.speaker !== 'none' && line.text.trim().length > 0) {
+        const preWaitMs =
+          line.preDelayMs && line.preDelayMs > 0
+            ? Math.round(line.preDelayMs / Math.max(0.75, rateMultiplier))
+            : 0;
+        if (preWaitMs > 0) {
+          isPrePause = true;
+          await new Promise<void>((resolve) => {
+            activeTimeout = window.setTimeout(resolve, preWaitMs);
+          });
+          isPrePause = false;
+        }
+        if (cancelled) break;
+
         setSpeechDucking(true);
         await new Promise<void>((resolve) => {
           const ctrl = speakWithWordSync({
@@ -737,18 +985,19 @@ export function exportStageVideo(options: VideoExportOptions): {
             speaker: line.speaker,
             mood: line.mood,
             ttsMode: effectiveTtsMode,
-            geminiVoiceName:
-              line.speaker === 'raka' ? rakaGeminiVoice : nadiaGeminiVoice,
-            voiceURI: line.speaker === 'raka' ? rakaVoiceURI : nadiaVoiceURI,
+            geminiVoiceName: isLeftCharacterSpeaker(line.speaker)
+              ? rakaGeminiVoice
+              : nadiaGeminiVoice,
+            voiceURI: isLeftCharacterSpeaker(line.speaker)
+              ? rakaVoiceURI
+              : nadiaVoiceURI,
             rateMultiplier,
             muted: false,
             onWordChange: (idx) => {
               activeWordIndex = idx;
             },
             onFinish: () => resolve(),
-            onError: () => {
-              // Auto-fallback inside speakWithWordSync handles audio; resolve proceeds via onFinish
-            },
+            onError: () => {},
           });
           activeSpeechCancel = ctrl.cancel;
         });
@@ -762,11 +1011,10 @@ export function exportStageVideo(options: VideoExportOptions): {
       }
 
       await new Promise<void>((resolve) => {
-        activeTimeout = window.setTimeout(resolve, Math.max(450, line.postDelayMs));
+        activeTimeout = window.setTimeout(resolve, Math.max(240, line.postDelayMs));
       });
     }
 
-    // Allow final SFX tail to finish before stopping MediaRecorder
     await new Promise((r) => window.setTimeout(r, 320));
 
     stopBacksound();
@@ -786,7 +1034,7 @@ export function exportStageVideo(options: VideoExportOptions): {
     const actualType = recorder.mimeType || mimeType || 'video/webm';
     const ext = actualType.includes('mp4') ? 'mp4' : 'webm';
     const blob = new Blob(chunks, { type: actualType });
-    const filename = `raka-nadia-${aspectRatio.replace(':', 'x')}.${ext}`;
+    const filename = `${project.id}-${aspectRatio.replace(':', 'x')}.${ext}`;
 
     return { blob, filename, mimeType: actualType, voiceWarning };
   })();

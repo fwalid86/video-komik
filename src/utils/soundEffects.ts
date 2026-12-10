@@ -224,6 +224,38 @@ function playBacksoundBeat(mood: BacksoundMood, step: number): void {
     return;
   }
 
+  if (mood === 'comedy-home') {
+    // Light bouncy comedic sitcom ukulele + pizzicato groove
+    const bassNotes = [196.0, 196.0, 246.94, 293.66];
+    const plucks = [392.0, 493.88, 587.33, 493.88, 659.25, 587.33, 493.88, 440.0];
+    if (step % 2 === 0) {
+      const bOsc = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      bOsc.type = 'triangle';
+      bOsc.frequency.setValueAtTime(bassNotes[(step / 2) % bassNotes.length], now);
+      bGain.gain.setValueAtTime(0.001, now);
+      bGain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      bOsc.connect(bGain);
+      bGain.connect(backsoundGain);
+      bOsc.start(now);
+      bOsc.stop(now + 0.26);
+    }
+
+    const pOsc = ctx.createOscillator();
+    const pGain = ctx.createGain();
+    pOsc.type = 'sine';
+    pOsc.frequency.setValueAtTime(plucks[step % plucks.length], now);
+    pGain.gain.setValueAtTime(0.001, now);
+    pGain.gain.linearRampToValueAtTime(0.14, now + 0.012);
+    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    pOsc.connect(pGain);
+    pGain.connect(backsoundGain);
+    pOsc.start(now);
+    pOsc.stop(now + 0.18);
+    return;
+  }
+
   if (mood === 'suspense') {
     // Creepy tense sub-pulse + eerie minor second / tritone shimmer
     if (step % 4 === 0) {
@@ -278,7 +310,14 @@ export function startBacksound(mood: BacksoundMood): void {
   ensureAudioGraph();
   backsoundStep = 0;
   playBacksoundBeat(mood, backsoundStep++);
-  const intervalMs = mood === 'campus' ? 360 : mood === 'library' ? 480 : 450;
+  const intervalMs =
+    mood === 'campus'
+      ? 360
+      : mood === 'comedy-home'
+      ? 290
+      : mood === 'library'
+      ? 480
+      : 450;
   backsoundTimer = window.setInterval(() => {
     playBacksoundBeat(currentBacksoundMood, backsoundStep++);
   }, intervalMs);
@@ -512,6 +551,37 @@ export function playContextualSfx(type: SoundEffectType): void {
       break;
     }
 
+    case 'melotot': {
+      // Comic eye-popping glare sting ("DING-BOING!" + sharp slapstick accent)
+      const pop = ctx.createOscillator();
+      const popGain = ctx.createGain();
+      pop.type = 'triangle';
+      pop.frequency.setValueAtTime(320, now);
+      pop.frequency.exponentialRampToValueAtTime(1180, now + 0.12);
+      pop.frequency.exponentialRampToValueAtTime(740, now + 0.26);
+      popGain.gain.setValueAtTime(0.001, now);
+      popGain.gain.linearRampToValueAtTime(0.34, now + 0.015);
+      popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      pop.connect(popGain);
+      popGain.connect(sfxGain);
+      pop.start(now);
+      pop.stop(now + 0.36);
+
+      // High comic chime / shock ping
+      const ping = ctx.createOscillator();
+      const pingGain = ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(1567.98, now + 0.06);
+      pingGain.gain.setValueAtTime(0.001, now + 0.06);
+      pingGain.gain.linearRampToValueAtTime(0.22, now + 0.075);
+      pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      ping.connect(pingGain);
+      pingGain.connect(sfxGain);
+      ping.start(now + 0.06);
+      ping.stop(now + 0.45);
+      break;
+    }
+
     case 'gasp': {
       // Dramatic audience gasp + quick shock chord
       const src = ctx.createBufferSource();
@@ -561,6 +631,8 @@ export function getSfxDurationMs(type?: SoundEffectType): number {
       return 950;
     case 'kocak':
       return 550;
+    case 'melotot':
+      return 480;
     case 'gasp':
       return 400;
     default:

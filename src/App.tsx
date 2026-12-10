@@ -2,35 +2,48 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Building2,
+  Check,
+  Copy,
   Download,
   EyeOff,
   Film,
+  FolderPlus,
   MessageSquarePlus,
   Monitor,
   Music,
   Pause,
   Play,
   RotateCcw,
+  Scissors,
   SlidersHorizontal,
   SkipBack,
   SkipForward,
   Smartphone,
+  Sofa,
   Square,
+  Trash2,
+  UtensilsCrossed,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { CharacterStage } from './components/CharacterStage';
-import { COMEDY_SCRIPT } from './data/comedyScript';
+import { ComicStripGrid } from './components/ComicStripGrid';
+import { CreateProjectModal } from './components/CreateProjectModal';
+import { ManualVoiceSplitterModal } from './components/ManualVoiceSplitterModal';
+import { PanelSliceModal } from './components/PanelSliceModal';
+import { BUILTIN_PROJECTS } from './data/projects';
 import type {
   BackgroundScene,
   BacksoundMood,
   CameraShotType,
   CharacterMood,
+  ComicProject,
   DialogueLine,
   SoundEffectType,
   SpeakerId,
   StageAspectRatio,
 } from './types/dialogue';
+import { resolveContextualExpressions } from './utils/expressionContext';
 import {
   playContextualSfx,
   setBacksoundEnabled,
@@ -41,24 +54,44 @@ import {
 } from './utils/soundEffects';
 import {
   clearGeminiCooldown,
+  downloadAndCacheComicVoices,
+  downloadFullComicWav,
+  downloadLineWavToDevice,
   GEMINI_FEMALE_VOICES,
   GEMINI_MALE_VOICES,
   getAvailableVoices,
+  getScriptCacheSummary,
   getVoiceGenderTag,
   hasCachedSpeechClip,
+  hydratePermanentAudioCache,
+  isGeminiInCooldown,
+  isLeftCharacterSpeaker,
+  isRightCharacterSpeaker,
   pickDefaultCharacterVoices,
-  prepareBatchRoleVoices,
+  prefetchGeminiSpeechClip,
   speakWithWordSync,
+  subscribeCacheChanges,
+  type ActiveSpeakerId,
   type SpeechController,
   type TtsEngineMode,
 } from './utils/ttsEngine';
-import { resolveContextualExpressions } from './utils/expressionContext';
 import { exportStageVideo } from './utils/videoExporter';
+
+const CUSTOM_PROJECTS_STORAGE_KEY = 'komik_studio_custom_projects_v1';
+const CUSTOM_SCRIPTS_STORAGE_KEY = 'komik_studio_scripts_v1';
+const ACTIVE_PROJECT_STORAGE_KEY = 'komik_studio_active_project_v1';
+const PROJECT_VOICES_STORAGE_KEY = 'komik_studio_project_voices_v1';
+
+const DEFAULT_PROJECT_ID = 'suami-paling-jujur';
 
 const SHOT_LABELS: Record<CameraShotType, string> = {
   wide: 'Wide (Dua Karakter)',
   'closeup-raka': 'Zoom Wajah Raka',
   'closeup-nadia': 'Zoom Wajah Nadia',
+  'closeup-suami': 'Zoom Wajah Suami',
+  'closeup-istri': 'Zoom Wajah Istri',
+  'punchline-zoom': 'Punchline Zoom-In',
+  'camera-fourth-wall': 'Hadap Kamera (Punchline)',
   'object-book': 'Objek · Buku Anatomi',
   'object-printer': 'Objek · Printer Koperasi',
   'object-pdf': 'Objek · Layar PDF Skripsi',
@@ -67,6 +100,7 @@ const SHOT_LABELS: Record<CameraShotType, string> = {
 
 const SFX_LABELS: Array<{ id: SoundEffectType; label: string }> = [
   { id: 'none', label: 'Tanpa Efek' },
+  { id: 'melotot', label: 'Istri Melotot!' },
   { id: 'laugh', label: 'Ketawa Penonton' },
   { id: 'applause', label: 'Tepuk Tangan' },
   { id: 'boo', label: 'Suara "Huuu"' },
@@ -78,44 +112,220 @@ const SFX_LABELS: Array<{ id: SoundEffectType; label: string }> = [
 ];
 
 const BACKSOUND_LABELS: Array<{ id: BacksoundMood; label: string }> = [
+  { id: 'comedy-home', label: 'Komedi Rumah Tangga' },
   { id: 'campus', label: 'Kampus Ceria' },
   { id: 'library', label: 'Perpustakaan Tenang' },
   { id: 'suspense', label: 'Tegangan / Creepy' },
   { id: 'none', label: 'Tanpa Backsound' },
 ];
 
+interface StoredVoicePair {
+  leftGemini: string;
+  rightGemini: string;
+  leftURI: string;
+  rightURI: string;
+}
+
+function readStoredCustomProjects(): ComicProject[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PROJECTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ComicProject[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readStoredScripts(): Record<string, DialogueLine[]> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_SCRIPTS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, DialogueLine[]>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function readStoredActiveProjectId(): string {
+  if (typeof window === 'undefined') return DEFAULT_PROJECT_ID;
+  try {
+    return (
+      window.localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY) ||
+      DEFAULT_PROJECT_ID
+    );
+  } catch {
+    return DEFAULT_PROJECT_ID;
+  }
+}
+
+function readStoredProjectVoices(): Record<string, StoredVoicePair> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PROJECT_VOICES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, StoredVoicePair>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function getSceneIcon(sceneId: BackgroundScene) {
+  if (sceneId === 'living-room' || sceneId === 'family-room') return Sofa;
+  if (sceneId === 'dining') return UtensilsCrossed;
+  if (sceneId === 'library') return BookOpen;
+  return Building2;
+}
+
 export default function App() {
-  const [scriptLines, setScriptLines] = useState<DialogueLine[]>(COMEDY_SCRIPT);
+  const [customProjects, setCustomProjects] = useState<ComicProject[]>(() =>
+    readStoredCustomProjects()
+  );
+  const [savedScripts, setSavedScripts] = useState<
+    Record<string, DialogueLine[]>
+  >(() => readStoredScripts());
+  const [activeProjectId, setActiveProjectId] = useState<string>(() =>
+    readStoredActiveProjectId()
+  );
+  const [projectVoicesMap, setProjectVoicesMap] = useState<
+    Record<string, StoredVoicePair>
+  >(() => readStoredProjectVoices());
+  const [showCreateProjectModal, setShowCreateProjectModal] =
+    useState<boolean>(false);
+  const [captionCopied, setCaptionCopied] = useState<boolean>(false);
+
+  const allProjects = useMemo<ComicProject[]>(
+    () => [...BUILTIN_PROJECTS, ...customProjects],
+    [customProjects]
+  );
+
+  const activeProject = useMemo<ComicProject>(() => {
+    return (
+      allProjects.find((p) => p.id === activeProjectId) ??
+      allProjects.find((p) => p.id === DEFAULT_PROJECT_ID) ??
+      allProjects[0]
+    );
+  }, [allProjects, activeProjectId]);
+
+  const scriptLines = useMemo<DialogueLine[]>(() => {
+    const override = savedScripts[activeProject.id];
+    if (override && override.length > 0) return override;
+    return activeProject.lines;
+  }, [savedScripts, activeProject]);
+
+  const hasEditedScript = Boolean(savedScripts[activeProject.id]);
+
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [background, setBackground] = useState<BackgroundScene>('courtyard');
-  const [aspectRatio, setAspectRatio] = useState<StageAspectRatio>('16:9');
+  const [background, setBackground] = useState<BackgroundScene>(
+    () => activeProject.scenes[0]?.id ?? 'living-room'
+  );
+  const [aspectRatio, setAspectRatio] = useState<StageAspectRatio>(
+    () => activeProject.defaultAspectRatio
+  );
   const [autoSwitchScene, setAutoSwitchScene] = useState<boolean>(true);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [backsoundOn, setBacksoundOn] = useState<boolean>(true);
   const [showBubble, setShowBubble] = useState<boolean>(true);
   const [activeWordIndex, setActiveWordIndex] = useState<number>(-1);
+  const [isPrePause, setIsPrePause] = useState<boolean>(false);
   const [speakToken, setSpeakToken] = useState<number>(0);
 
-  // Expressive Gemini TTS & Browser Fallback Settings
+  // Expressive Gemini AI Voice & Permanent Cache Settings
   const [ttsMode, setTtsMode] = useState<TtsEngineMode>('gemini');
-  const [rakaGeminiVoice, setRakaGeminiVoice] = useState<string>('Puck');
-  const [nadiaGeminiVoice, setNadiaGeminiVoice] = useState<string>('Kore');
   const [ttsError, setTtsError] = useState<string | null>(null);
-  const [isPreparingBatch, setIsPreparingBatch] = useState<boolean>(false);
+  const [cacheVersion, setCacheVersion] = useState<number>(0);
+  const [isCachingAll, setIsCachingAll] = useState<boolean>(false);
+  const [cacheProgress, setCacheProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+  const [downloadingLineId, setDownloadingLineId] = useState<string | null>(
+    null
+  );
+  const [isDownloadingComicWav, setIsDownloadingComicWav] =
+    useState<boolean>(false);
+  const [showManualSplitter, setShowManualSplitter] = useState<boolean>(false);
+  const [splitterSpeaker, setSplitterSpeaker] = useState<ActiveSpeakerId>(
+    activeProject.leftCharacter.id
+  );
+  const [editingPanelSlice, setEditingPanelSlice] = useState<{
+    line: DialogueLine;
+    panelIndex: number;
+  } | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [rakaVoiceURI, setRakaVoiceURI] = useState<string>('');
-  const [nadiaVoiceURI, setNadiaVoiceURI] = useState<string>('');
   const [speechRate, setSpeechRate] = useState<number>(1.0);
   const [showVoicePanel, setShowVoicePanel] = useState<boolean>(false);
 
+  // Active voices resolved per project
+  const activeVoicePair: StoredVoicePair = useMemo(() => {
+    const stored = projectVoicesMap[activeProject.id];
+    const browserDefaults =
+      voices.length > 0
+        ? pickDefaultCharacterVoices(voices)
+        : { rakaVoiceURI: '', nadiaVoiceURI: '' };
+    return {
+      leftGemini:
+        stored?.leftGemini || activeProject.leftCharacter.defaultGeminiVoice,
+      rightGemini:
+        stored?.rightGemini || activeProject.rightCharacter.defaultGeminiVoice,
+      leftURI: stored?.leftURI || browserDefaults.rakaVoiceURI,
+      rightURI: stored?.rightURI || browserDefaults.nadiaVoiceURI,
+    };
+  }, [projectVoicesMap, activeProject, voices]);
+
+  const leftGeminiVoice = activeVoicePair.leftGemini;
+  const rightGeminiVoice = activeVoicePair.rightGemini;
+  const leftVoiceURI = activeVoicePair.leftURI;
+  const rightVoiceURI = activeVoicePair.rightURI;
+
+  const updateActiveVoiceField = useCallback(
+    (patch: Partial<StoredVoicePair>) => {
+      setProjectVoicesMap((prev) => {
+        const current = prev[activeProject.id] ?? {
+          leftGemini: activeProject.leftCharacter.defaultGeminiVoice,
+          rightGemini: activeProject.rightCharacter.defaultGeminiVoice,
+          leftURI: '',
+          rightURI: '',
+        };
+        const nextMap = {
+          ...prev,
+          [activeProject.id]: { ...current, ...patch },
+        };
+        try {
+          window.localStorage.setItem(
+            PROJECT_VOICES_STORAGE_KEY,
+            JSON.stringify(nextMap)
+          );
+        } catch {
+          // ignore storage quota errors
+        }
+        return nextMap;
+      });
+    },
+    [activeProject]
+  );
+
   // Custom line tester state
-  const [customSpeaker, setCustomSpeaker] = useState<SpeakerId>('raka');
+  const [customSpeaker, setCustomSpeaker] = useState<SpeakerId>(
+    () => activeProject.leftCharacter.id
+  );
   const [customMood, setCustomMood] = useState<CharacterMood | 'auto'>('auto');
   const [customShot, setCustomShot] = useState<CameraShotType | 'auto'>('auto');
-  const [customSfx, setCustomSfx] = useState<SoundEffectType>('laugh');
-  const [customBacksound, setCustomBacksound] =
-    useState<BacksoundMood>('campus');
+  const [customSfx, setCustomSfx] = useState<SoundEffectType>(() =>
+    activeProject.castMode === 'pasutri' ? 'melotot' : 'laugh'
+  );
+  const [customBacksound, setCustomBacksound] = useState<BacksoundMood>(() =>
+    activeProject.castMode === 'pasutri' ? 'comedy-home' : 'campus'
+  );
   const [customText, setCustomText] = useState<string>('');
   const [customPreviewLine, setCustomPreviewLine] =
     useState<DialogueLine | null>(null);
@@ -133,18 +343,72 @@ export default function App() {
     filename: string;
     voiceWarning?: string;
   } | null>(null);
-  const [exportScope, setExportScope] = useState<'all' | 'courtyard' | 'library'>(
+  const [exportScope, setExportScope] = useState<'all' | BackgroundScene>(
     'all'
   );
 
+  const preDelayTimerRef = useRef<number | null>(null);
   const postDelayTimerRef = useRef<number | null>(null);
   const speechCtrlRef = useRef<SpeechController | null>(null);
   const exportCancelRef = useRef<(() => void) | null>(null);
+
+  // Persist custom projects & scripts
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        CUSTOM_PROJECTS_STORAGE_KEY,
+        JSON.stringify(customProjects)
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [customProjects]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        CUSTOM_SCRIPTS_STORAGE_KEY,
+        JSON.stringify(savedScripts)
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [savedScripts]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, activeProject.id);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeProject.id]);
 
   const activeLine: DialogueLine = useMemo(() => {
     if (customPreviewLine) return customPreviewLine;
     return scriptLines[currentIndex] ?? scriptLines[0];
   }, [customPreviewLine, scriptLines, currentIndex]);
+
+  const cacheSummary = useMemo(() => {
+    void cacheVersion;
+    return getScriptCacheSummary({
+      lines: scriptLines,
+      rakaVoiceName: leftGeminiVoice,
+      nadiaVoiceName: rightGeminiVoice,
+    });
+  }, [scriptLines, leftGeminiVoice, rightGeminiVoice, cacheVersion]);
+
+  // Subscribe to permanent IndexedDB cache updates & hydrate on startup / project / voice change
+  useEffect(() => {
+    const unsubscribe = subscribeCacheChanges(() => {
+      setCacheVersion((v) => v + 1);
+    });
+    void hydratePermanentAudioCache({
+      lines: scriptLines,
+      rakaVoiceName: leftGeminiVoice,
+      nadiaVoiceName: rightGeminiVoice,
+    });
+    return unsubscribe;
+  }, [scriptLines, leftGeminiVoice, rightGeminiVoice]);
 
   // Load installed system Web Speech voices (zero-quota free TTS)
   useEffect(() => {
@@ -152,9 +416,6 @@ export default function App() {
       const list = getAvailableVoices();
       if (list.length === 0) return;
       setVoices(list);
-      const defaults = pickDefaultCharacterVoices(list);
-      setRakaVoiceURI((prev) => prev || defaults.rakaVoiceURI);
-      setNadiaVoiceURI((prev) => prev || defaults.nadiaVoiceURI);
     };
 
     syncVoices();
@@ -183,6 +444,10 @@ export default function App() {
   }, [exportedVideo]);
 
   const clearLinePlayback = useCallback(() => {
+    if (preDelayTimerRef.current !== null) {
+      window.clearTimeout(preDelayTimerRef.current);
+      preDelayTimerRef.current = null;
+    }
     if (postDelayTimerRef.current !== null) {
       window.clearTimeout(postDelayTimerRef.current);
       postDelayTimerRef.current = null;
@@ -191,8 +456,81 @@ export default function App() {
       speechCtrlRef.current.cancel();
       speechCtrlRef.current = null;
     }
+    setIsPrePause(false);
     setSpeechDucking(false);
   }, []);
+
+  const handleSelectProject = useCallback(
+    (nextProject: ComicProject) => {
+      if (isExporting) return;
+      setIsPlaying(false);
+      setSpeakToken(0);
+      clearLinePlayback();
+      stopBacksound();
+
+      setActiveProjectId(nextProject.id);
+      setCustomPreviewLine(null);
+      setCurrentIndex(0);
+      setShowBubble(true);
+      setActiveWordIndex(-1);
+      setAutoSwitchScene(true);
+      setBackground(nextProject.scenes[0]?.id ?? 'living-room');
+      setAspectRatio(nextProject.defaultAspectRatio);
+      setExportScope('all');
+      setExportError(null);
+      setTtsError(null);
+      setCaptionCopied(false);
+
+      setCustomSpeaker(nextProject.leftCharacter.id);
+      setCustomMood('auto');
+      setCustomShot('auto');
+      setCustomSfx(nextProject.castMode === 'pasutri' ? 'melotot' : 'laugh');
+      setCustomBacksound(
+        nextProject.castMode === 'pasutri' ? 'comedy-home' : 'campus'
+      );
+      setSplitterSpeaker(nextProject.leftCharacter.id);
+    },
+    [isExporting, clearLinePlayback]
+  );
+
+  const handleCreateProject = useCallback(
+    (newProj: ComicProject) => {
+      setCustomProjects((prev) => [...prev, newProj]);
+      handleSelectProject(newProj);
+    },
+    [handleSelectProject]
+  );
+
+  const handleDeleteCustomProject = useCallback(
+    (projId: string) => {
+      if (isExporting) return;
+      setCustomProjects((prev) => prev.filter((p) => p.id !== projId));
+      setSavedScripts((prev) => {
+        if (!(projId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[projId];
+        return copy;
+      });
+      if (activeProject.id === projId) {
+        const fallback =
+          BUILTIN_PROJECTS.find((p) => p.id === DEFAULT_PROJECT_ID) ??
+          BUILTIN_PROJECTS[0];
+        handleSelectProject(fallback);
+      }
+    },
+    [isExporting, activeProject.id, handleSelectProject]
+  );
+
+  const handleResetCurrentScript = useCallback(() => {
+    setSavedScripts((prev) => {
+      if (!(activeProject.id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[activeProject.id];
+      return copy;
+    });
+    setCurrentIndex(0);
+    setCustomPreviewLine(null);
+  }, [activeProject.id]);
 
   // Sync static background with active line when autoSwitchScene is active
   useEffect(() => {
@@ -249,12 +587,11 @@ export default function App() {
             }
             return prev + 1;
           });
-        }, Math.max(450, activeLine.postDelayMs));
+        }, Math.max(400, activeLine.postDelayMs));
       } else {
-        // Single-shot line finished; keep backsound calm or stop after reaction
         postDelayTimerRef.current = window.setTimeout(() => {
           if (!cancelled && !isPlaying) stopBacksound();
-        }, Math.max(600, activeLine.postDelayMs));
+        }, Math.max(550, activeLine.postDelayMs));
       }
     };
 
@@ -263,34 +600,55 @@ export default function App() {
       activeLine.speaker === 'none' ||
       activeLine.text.trim().length === 0
     ) {
+      setIsPrePause(false);
       setActiveWordIndex(-1);
       handleAfterSpeech();
     } else {
-      setTtsError(null);
-      setSpeechDucking(true);
-      setActiveWordIndex(0);
+      const startSpeech = () => {
+        if (cancelled) return;
+        setIsPrePause(false);
+        setTtsError(null);
+        setSpeechDucking(true);
+        setActiveWordIndex(0);
 
-      speechCtrlRef.current = speakWithWordSync({
-        text: activeLine.text,
-        speaker: activeLine.speaker,
-        mood: activeLine.mood,
-        ttsMode,
-        geminiVoiceName:
-          activeLine.speaker === 'raka' ? rakaGeminiVoice : nadiaGeminiVoice,
-        voiceURI:
-          activeLine.speaker === 'raka' ? rakaVoiceURI : nadiaVoiceURI,
-        rateMultiplier: speechRate,
-        muted: !soundEnabled,
-        onWordChange: (idx) => {
-          if (!cancelled) setActiveWordIndex(idx);
-        },
-        onFinish: () => {
-          if (!cancelled) handleAfterSpeech();
-        },
-        onError: (msg) => {
-          if (!cancelled) setTtsError(msg);
-        },
-      });
+        const useLeft = isLeftCharacterSpeaker(activeLine.speaker);
+
+        speechCtrlRef.current = speakWithWordSync({
+          text: activeLine.text,
+          speaker: activeLine.speaker,
+          mood: activeLine.mood,
+          ttsMode,
+          geminiVoiceName: useLeft ? leftGeminiVoice : rightGeminiVoice,
+          voiceURI: useLeft ? leftVoiceURI : rightVoiceURI,
+          rateMultiplier: speechRate,
+          muted: !soundEnabled,
+          onWordChange: (idx) => {
+            if (!cancelled) setActiveWordIndex(idx);
+          },
+          onFinish: () => {
+            if (!cancelled) handleAfterSpeech();
+          },
+          onError: (msg) => {
+            if (!cancelled) setTtsError(msg);
+          },
+        });
+      };
+
+      const preWaitMs =
+        activeLine.preDelayMs && activeLine.preDelayMs > 0
+          ? Math.round(activeLine.preDelayMs / Math.max(0.75, speechRate))
+          : 0;
+
+      if (preWaitMs > 0) {
+        setIsPrePause(true);
+        setActiveWordIndex(-1);
+        preDelayTimerRef.current = window.setTimeout(() => {
+          preDelayTimerRef.current = null;
+          startSpeech();
+        }, preWaitMs);
+      } else {
+        startSpeech();
+      }
     }
 
     return () => {
@@ -307,10 +665,10 @@ export default function App() {
     soundEnabled,
     backsoundOn,
     ttsMode,
-    rakaGeminiVoice,
-    nadiaGeminiVoice,
-    rakaVoiceURI,
-    nadiaVoiceURI,
+    leftGeminiVoice,
+    rightGeminiVoice,
+    leftVoiceURI,
+    rightVoiceURI,
     speechRate,
     scriptLines,
     isExporting,
@@ -324,8 +682,72 @@ export default function App() {
     }
   }, [isPlaying, speakToken, isExporting]);
 
+  // Background prefetch next spoken line so playback flows seamlessly & persists in cache
+  useEffect(() => {
+    if (ttsMode !== 'gemini' || !isPlaying || customPreviewLine) return;
+    const nextLine = scriptLines[currentIndex + 1];
+    if (nextLine && nextLine.speaker !== 'none' && nextLine.text.trim()) {
+      prefetchGeminiSpeechClip({
+        text: nextLine.text,
+        speaker: nextLine.speaker,
+        mood: nextLine.mood,
+        voiceName: isLeftCharacterSpeaker(nextLine.speaker)
+          ? leftGeminiVoice
+          : rightGeminiVoice,
+      });
+    }
+  }, [
+    ttsMode,
+    isPlaying,
+    customPreviewLine,
+    currentIndex,
+    scriptLines,
+    leftGeminiVoice,
+    rightGeminiVoice,
+  ]);
+
+  const prepareBatchBeforePlay = useCallback(async () => {
+    if (
+      ttsMode !== 'gemini' ||
+      cacheSummary.allCached ||
+      isGeminiInCooldown() ||
+      isCachingAll
+    ) {
+      return;
+    }
+
+    setIsCachingAll(true);
+    setTtsError(null);
+    try {
+      await downloadAndCacheComicVoices({
+        lines: scriptLines,
+        rakaVoiceName: leftGeminiVoice,
+        nadiaVoiceName: rightGeminiVoice,
+        onProgress: ({ completed, total }) => {
+          setCacheProgress({ completed, total });
+        },
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Sebagian suara belum siap dari server; memutar dengan suara yang tersedia.';
+      setTtsError(msg);
+    } finally {
+      setIsCachingAll(false);
+      setCacheProgress(null);
+    }
+  }, [
+    ttsMode,
+    cacheSummary.allCached,
+    isCachingAll,
+    scriptLines,
+    leftGeminiVoice,
+    rightGeminiVoice,
+  ]);
+
   const handleTogglePlay = useCallback(async () => {
-    if (isExporting || isPreparingBatch) return;
+    if (isExporting || isCachingAll) return;
     setCustomPreviewLine(null);
     setShowBubble(true);
 
@@ -337,53 +759,20 @@ export default function App() {
       return;
     }
 
-    if (ttsMode === 'gemini') {
-      const needsPrep = scriptLines.some(
-        (l) =>
-          !hasCachedSpeechClip({
-            text: l.text,
-            speaker: l.speaker,
-            mood: l.mood,
-            voiceName:
-              l.speaker === 'raka' ? rakaGeminiVoice : nadiaGeminiVoice,
-          })
-      );
-
-      if (needsPrep) {
-        setIsPreparingBatch(true);
-        setTtsError(null);
-        try {
-          await prepareBatchRoleVoices({
-            lines: scriptLines,
-            rakaVoiceName: rakaGeminiVoice,
-            nadiaVoiceName: nadiaGeminiVoice,
-          });
-        } catch (err) {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : 'Gagal menyiapkan suara AI batch.';
-          setTtsError(msg);
-        } finally {
-          setIsPreparingBatch(false);
-        }
-      }
-    }
-
     if (currentIndex >= scriptLines.length - 1) {
       setCurrentIndex(0);
     }
+
+    await prepareBatchBeforePlay();
     setIsPlaying(true);
   }, [
     currentIndex,
-    scriptLines,
+    scriptLines.length,
     isPlaying,
     isExporting,
-    isPreparingBatch,
-    ttsMode,
-    rakaGeminiVoice,
-    nadiaGeminiVoice,
+    isCachingAll,
     clearLinePlayback,
+    prepareBatchBeforePlay,
   ]);
 
   const handleNext = useCallback(() => {
@@ -405,52 +794,102 @@ export default function App() {
   }, [scriptLines.length, isPlaying, isExporting]);
 
   const handleRestart = useCallback(async () => {
-    if (isExporting || isPreparingBatch) return;
+    if (isExporting || isCachingAll) return;
     setCustomPreviewLine(null);
     setShowBubble(true);
-
-    if (ttsMode === 'gemini') {
-      const needsPrep = scriptLines.some(
-        (l) =>
-          !hasCachedSpeechClip({
-            text: l.text,
-            speaker: l.speaker,
-            mood: l.mood,
-            voiceName:
-              l.speaker === 'raka' ? rakaGeminiVoice : nadiaGeminiVoice,
-          })
-      );
-
-      if (needsPrep) {
-        setIsPreparingBatch(true);
-        setTtsError(null);
-        try {
-          await prepareBatchRoleVoices({
-            lines: scriptLines,
-            rakaVoiceName: rakaGeminiVoice,
-            nadiaVoiceName: nadiaGeminiVoice,
-          });
-        } catch (err) {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : 'Gagal menyiapkan suara AI batch.';
-          setTtsError(msg);
-        } finally {
-          setIsPreparingBatch(false);
-        }
-      }
-    }
-
     setCurrentIndex(0);
+    await prepareBatchBeforePlay();
     setIsPlaying(true);
+  }, [isExporting, isCachingAll, prepareBatchBeforePlay]);
+
+  const handleCacheAllVoices = useCallback(async () => {
+    if (isExporting || isCachingAll) return;
+    clearGeminiCooldown();
+    setIsCachingAll(true);
+    setTtsError(null);
+    try {
+      await downloadAndCacheComicVoices({
+        lines: scriptLines,
+        rakaVoiceName: leftGeminiVoice,
+        nadiaVoiceName: rightGeminiVoice,
+        onProgress: ({ completed, total }) => {
+          setCacheProgress({ completed, total });
+        },
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunduh sebagian suara ke cache permanen.';
+      setTtsError(msg);
+    } finally {
+      setIsCachingAll(false);
+      setCacheProgress(null);
+    }
   }, [
     isExporting,
-    isPreparingBatch,
-    ttsMode,
+    isCachingAll,
     scriptLines,
-    rakaGeminiVoice,
-    nadiaGeminiVoice,
+    leftGeminiVoice,
+    rightGeminiVoice,
+  ]);
+
+  const handleDownloadLineWav = useCallback(
+    async (line: DialogueLine) => {
+      if (line.speaker === 'none' || isExporting) return;
+      setDownloadingLineId(line.id);
+      setTtsError(null);
+      try {
+        await downloadLineWavToDevice({
+          line,
+          voiceName: isLeftCharacterSpeaker(line.speaker)
+            ? leftGeminiVoice
+            : rightGeminiVoice,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengunduh audio WAV baris ini.';
+        setTtsError(msg);
+      } finally {
+        setDownloadingLineId(null);
+      }
+    },
+    [isExporting, leftGeminiVoice, rightGeminiVoice]
+  );
+
+  const handleDownloadFullComicWav = useCallback(async () => {
+    if (isExporting || isDownloadingComicWav || isCachingAll) return;
+    clearGeminiCooldown();
+    setIsDownloadingComicWav(true);
+    setTtsError(null);
+    try {
+      await downloadFullComicWav({
+        lines: scriptLines,
+        rakaVoiceName: leftGeminiVoice,
+        nadiaVoiceName: rightGeminiVoice,
+        filename: `komik-${activeProject.id}-tts-ekspresif.wav`,
+        onProgress: (info) => setCacheProgress(info),
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menggabungkan audio komik (.wav).';
+      setTtsError(msg);
+    } finally {
+      setIsDownloadingComicWav(false);
+      setCacheProgress(null);
+    }
+  }, [
+    isExporting,
+    isDownloadingComicWav,
+    isCachingAll,
+    scriptLines,
+    leftGeminiVoice,
+    rightGeminiVoice,
+    activeProject.id,
   ]);
 
   const handleJumpToLine = useCallback(
@@ -521,10 +960,12 @@ export default function App() {
         mood: 'idle',
         rakaExpression: resolved.rakaExpression,
         nadiaExpression: resolved.nadiaExpression,
+        suamiExpression: resolved.suamiExpression,
+        istriExpression: resolved.istriExpression,
         text: '',
         sfxCue: resolved.suggestedCue ?? 'HENYAP...',
         introSfx: customSfx === 'none' ? 'cricket' : customSfx,
-        postDelayMs: 1800,
+        postDelayMs: 1600,
       });
       setSpeakToken((t) => t + 1);
       return;
@@ -541,10 +982,15 @@ export default function App() {
       mood: resolved.speakerMood,
       rakaExpression: resolved.rakaExpression,
       nadiaExpression: resolved.nadiaExpression,
+      suamiExpression: resolved.suamiExpression,
+      istriExpression: resolved.istriExpression,
       text: trimmed,
       sfxCue: resolved.suggestedCue,
       introSfx:
-        customSfx === 'mencekam' || customSfx === 'creepy' || customSfx === 'gasp'
+        customSfx === 'mencekam' ||
+        customSfx === 'creepy' ||
+        customSfx === 'gasp' ||
+        customSfx === 'melotot'
           ? customSfx
           : undefined,
       reactionSfx:
@@ -554,7 +1000,7 @@ export default function App() {
         customSfx === 'kocak'
           ? customSfx
           : undefined,
-      postDelayMs: 1300,
+      postDelayMs: 1200,
     });
     setSpeakToken((t) => t + 1);
   };
@@ -572,12 +1018,13 @@ export default function App() {
       backsound: customBacksound,
     });
 
+    const activeSceneMeta = activeProject.scenes.find(
+      (s) => s.id === background
+    );
+
     const newLine: DialogueLine = {
       id: `line-custom-${Date.now()}`,
-      act:
-        background === 'courtyard'
-          ? 'Babak 1 · Halaman Kampus'
-          : 'Babak 2 · Perpustakaan Kampus',
+      act: activeSceneMeta?.label ?? 'Adegan Kustom',
       suggestedScene: background,
       backsound: customBacksound,
       cameraShot: resolved.cameraShot,
@@ -585,6 +1032,8 @@ export default function App() {
       mood: customSpeaker === 'none' ? 'idle' : resolved.speakerMood,
       rakaExpression: resolved.rakaExpression,
       nadiaExpression: resolved.nadiaExpression,
+      suamiExpression: resolved.suamiExpression,
+      istriExpression: resolved.istriExpression,
       text: customSpeaker === 'none' ? '' : trimmed,
       sfxCue: resolved.suggestedCue,
       introSfx:
@@ -594,7 +1043,8 @@ export default function App() {
             : customSfx
           : customSfx === 'mencekam' ||
             customSfx === 'creepy' ||
-            customSfx === 'gasp'
+            customSfx === 'gasp' ||
+            customSfx === 'melotot'
           ? customSfx
           : undefined,
       reactionSfx:
@@ -605,14 +1055,15 @@ export default function App() {
           customSfx === 'kocak')
           ? customSfx
           : undefined,
-      postDelayMs: 1300,
+      postDelayMs: 1200,
     };
 
-    setScriptLines((prev) => {
-      const updated = [...prev, newLine];
-      setCurrentIndex(updated.length - 1);
-      return updated;
-    });
+    const updatedLines = [...scriptLines, newLine];
+    setSavedScripts((prev) => ({
+      ...prev,
+      [activeProject.id]: updatedLines,
+    }));
+    setCurrentIndex(updatedLines.length - 1);
     setCustomPreviewLine(null);
     setShowBubble(true);
     setCustomText('');
@@ -658,15 +1109,16 @@ export default function App() {
     });
 
     const job = exportStageVideo({
+      project: activeProject,
       lines: linesToExport,
       aspectRatio,
       fixedBackground: background,
-      autoSwitchScene: exportScope === 'all' ? true : false,
+      autoSwitchScene: exportScope === 'all',
       ttsMode,
-      rakaGeminiVoice,
-      nadiaGeminiVoice,
-      rakaVoiceURI,
-      nadiaVoiceURI,
+      rakaGeminiVoice: leftGeminiVoice,
+      nadiaGeminiVoice: rightGeminiVoice,
+      rakaVoiceURI: leftVoiceURI,
+      nadiaVoiceURI: rightVoiceURI,
       rateMultiplier: speechRate,
       enableBacksound: backsoundOn,
       onProgress: (info) => setExportProgress(info),
@@ -699,6 +1151,17 @@ export default function App() {
     exportCancelRef.current?.();
   };
 
+  const handleCopySocialCaption = async () => {
+    if (!activeProject.socialCaption) return;
+    try {
+      await navigator.clipboard.writeText(activeProject.socialCaption);
+      setCaptionCopied(true);
+      window.setTimeout(() => setCaptionCopied(false), 2200);
+    } catch {
+      // ignore clipboard errors gracefully
+    }
+  };
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -722,9 +1185,9 @@ export default function App() {
   const speakerLabel =
     !showBubble || activeLine.speaker === 'none'
       ? 'Hening (Tanpa Balon)'
-      : activeLine.speaker === 'raka'
-      ? 'Raka berbicara'
-      : 'Nadia berbicara';
+      : isLeftCharacterSpeaker(activeLine.speaker)
+      ? `${activeProject.leftCharacter.name} berbicara`
+      : `${activeProject.rightCharacter.name} berbicara`;
 
   const indonesianFirstVoices = useMemo(() => {
     const sorted = [...voices].sort((a, b) => {
@@ -735,6 +1198,78 @@ export default function App() {
     });
     return sorted;
   }, [voices]);
+
+  const filteredShotOptions = useMemo(() => {
+    const entries = Object.entries(SHOT_LABELS) as Array<
+      [CameraShotType, string]
+    >;
+    if (activeProject.castMode === 'pasutri') {
+      return entries.filter(
+        ([id]) =>
+          id === 'wide' ||
+          id === 'closeup-suami' ||
+          id === 'closeup-istri' ||
+          id === 'punchline-zoom' ||
+          id === 'camera-fourth-wall'
+      );
+    }
+    return entries.filter(
+      ([id]) =>
+        id !== 'closeup-suami' &&
+        id !== 'closeup-istri' &&
+        id !== 'camera-fourth-wall'
+    );
+  }, [activeProject.castMode]);
+
+  const customExpressionOptions = useMemo(() => {
+    const isLeft = isLeftCharacterSpeaker(customSpeaker);
+    if (activeProject.castMode === 'pasutri') {
+      return isLeft
+        ? [
+            { id: 'auto', label: 'Otomatis (Konteks)' },
+            { id: 'santai', label: 'Santai' },
+            { id: 'canggung', label: 'Canggung / Garuk Kepala' },
+            { id: 'sok-bijak', label: 'Sok Bijak / Punchline' },
+            { id: 'pasrah', label: 'Pasrah / Hadap Kamera' },
+            { id: 'panik', label: 'Panik / Peluk Bantal' },
+            { id: 'kabur', label: 'Kabur ke Sofa' },
+          ]
+        : [
+            { id: 'auto', label: 'Otomatis (Konteks)' },
+            { id: 'smirk', label: 'Cerdas / Ceplas-ceplos' },
+            { id: 'curiga', label: 'Curiga / Tatap Tajam' },
+            { id: 'kesal', label: 'Kesal / Cemberut' },
+            { id: 'melotot', label: 'Melotot / Tunjuk' },
+            { id: 'awww', label: 'Tersipu / Terharu' },
+          ];
+    }
+    return isLeft
+      ? [
+          { id: 'auto', label: 'Otomatis (Konteks)' },
+          { id: 'panic', label: 'Panik / Teriak' },
+          { id: 'scared', label: 'Takut / Merinding' },
+          { id: 'sheepish', label: 'Canggung / Malu' },
+          { id: 'dramatic', label: 'Dramatis' },
+        ]
+      : [
+          { id: 'auto', label: 'Otomatis (Konteks)' },
+          { id: 'deadpan', label: 'Datar / Tenang' },
+          { id: 'smirk', label: 'Menyindir / Puas' },
+          { id: 'exasperated', label: 'Lelah / Hela Napas' },
+        ];
+  }, [activeProject.castMode, customSpeaker]);
+
+  const activeExpressionSummary = useMemo(() => {
+    if (activeProject.castMode === 'pasutri') {
+      const leftExpr = activeLine.suamiExpression ?? 'santai';
+      const rightExpr = activeLine.istriExpression ?? 'smirk';
+      return `${activeProject.leftCharacter.name}: ${leftExpr} · ${activeProject.rightCharacter.name}: ${rightExpr}`;
+    }
+    return `${activeProject.leftCharacter.name}: ${activeLine.rakaExpression} · ${activeProject.rightCharacter.name}: ${activeLine.nadiaExpression}`;
+  }, [activeProject, activeLine]);
+
+  const firstScene = activeProject.scenes[0];
+  const secondScene = activeProject.scenes[1];
 
   return (
     <div className="min-h-screen bg-[#F4F1EA] text-[#18181B]">
@@ -747,33 +1282,37 @@ export default function App() {
             href="#panggung"
             className="font-display text-lg font-extrabold tracking-tight text-[#18181B] whitespace-nowrap shrink-0"
           >
-            Raka &amp; Nadia
+            Studio Komedi 2D
           </a>
 
           <nav
             aria-label="Navigasi adegan"
             className="hidden md:flex items-center gap-6 text-sm font-medium text-[#52525B]"
           >
-            <button
-              type="button"
-              onClick={() => handleJumpAct('courtyard')}
-              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Babak Kampus
-            </button>
-            <button
-              type="button"
-              onClick={() => handleJumpAct('library')}
-              className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Babak Perpustakaan
-            </button>
             <a
-              href="#uji-dialog"
+              href="#panel-komik"
               className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              Uji Dialog
+              Panel Komik
             </a>
+            {firstScene && (
+              <button
+                type="button"
+                onClick={() => handleJumpAct(firstScene.id)}
+                className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {firstScene.shortLabel}
+              </button>
+            )}
+            {secondScene && (
+              <button
+                type="button"
+                onClick={() => handleJumpAct(secondScene.id)}
+                className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {secondScene.shortLabel}
+              </button>
+            )}
             <a
               href="#ekspor-video"
               className="hover:text-[#18181B] hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
@@ -786,15 +1325,10 @@ export default function App() {
             <button
               type="button"
               onClick={handleTogglePlay}
-              disabled={isExporting || isPreparingBatch}
+              disabled={isExporting}
               className="inline-flex items-center gap-2 rounded-lg border-2 border-[#18181B] bg-[#D9482B] px-4 py-2 text-xs font-bold text-white shadow-[2px_2px_0px_#18181B] hover:bg-[#C23B20] active:translate-y-[1px] disabled:opacity-50 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isPreparingBatch ? (
-                <>
-                  <Play className="h-3.5 w-3.5 animate-pulse" aria-hidden="true" />
-                  <span>Menyiapkan Suara...</span>
-                </>
-              ) : isPlaying ? (
+              {isPlaying ? (
                 <>
                   <Pause className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Jeda Adegan</span>
@@ -812,13 +1346,105 @@ export default function App() {
 
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6 space-y-6">
         {/* ============================================================
+            MULTI-PROJECT SWITCHER & EPISODE WORKSPACE BAR
+            ============================================================ */}
+        <section
+          aria-label="Pemilih Projek Komedi"
+          className="rounded-xl border-2 border-[#18181B] bg-[#FAF8F3] p-3.5 sm:p-4"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {allProjects.map((proj) => {
+                const isSelected = proj.id === activeProject.id;
+                return (
+                  <div key={proj.id} className="inline-flex items-center">
+                    <button
+                      type="button"
+                      disabled={isExporting}
+                      onClick={() => handleSelectProject(proj)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                        isSelected
+                          ? 'border-[#18181B] bg-[#18181B] text-white shadow-[2px_2px_0px_#D9482B]'
+                          : 'border-[#18181B]/20 bg-white text-[#52525B] hover:border-[#18181B] hover:text-[#18181B]'
+                      }`}
+                    >
+                      <span className="tabular-nums">
+                        Projek {proj.projectNumber}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{proj.title}</span>
+                    </button>
+                    {proj.isCustom && (
+                      <button
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => handleDeleteCustomProject(proj.id)}
+                        aria-label={`Hapus ${proj.title}`}
+                        title={`Hapus ${proj.title}`}
+                        className="ml-1 rounded-md border border-[#18181B]/15 bg-white p-1.5 text-[#71717A] hover:border-[#D9482B] hover:text-[#D9482B] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={isExporting}
+              onClick={() => setShowCreateProjectModal(true)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#18181B] bg-white px-3 py-2 text-xs font-bold text-[#18181B] hover:bg-[#ECE7DC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FolderPlus className="h-3.5 w-3.5 text-[#D9482B]" aria-hidden="true" />
+              <span>Projek Baru</span>
+            </button>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#18181B]/10 pt-2.5 text-xs text-[#52525B]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-[#18181B]">
+                Projek {activeProject.projectNumber}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{activeProject.genre}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{activeProject.durationLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {activeProject.leftCharacter.name} &amp;{' '}
+                {activeProject.rightCharacter.name}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{scriptLines.length} panel</span>
+            </div>
+
+            {hasEditedScript && (
+              <button
+                type="button"
+                onClick={handleResetCurrentScript}
+                className="text-xs font-semibold text-[#D9482B] hover:underline cursor-pointer"
+              >
+                Reset Naskah Asli
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* ============================================================
             STAGE VIEWPORT (FOCAL ANCHOR: 16:9 OR 9:16)
             ============================================================ */}
         <section id="panggung" aria-label="Panggung Dialog Komedi">
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[#18181B] text-balance">
-              Panggung Komedi Kampus
-            </h1>
+            <div>
+              <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[#18181B] text-balance">
+                {activeProject.title}
+              </h1>
+              <p className="mt-0.5 text-xs sm:text-sm text-[#52525B]">
+                {activeProject.subtitle}
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-[#52525B] tabular-nums">
               <span className="font-semibold text-[#18181B]">
                 {customPreviewLine
@@ -827,21 +1453,31 @@ export default function App() {
                       scriptLines.length
                     ).padStart(2, '0')}`}
               </span>
+              {activeLine.timecode && !customPreviewLine && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{activeLine.timecode}</span>
+                </>
+              )}
               <span aria-hidden="true">·</span>
               <span>{SHOT_LABELS[activeLine.cameraShot]}</span>
               <span aria-hidden="true">·</span>
               <span>{aspectRatio}</span>
               <span aria-hidden="true">·</span>
               <span>{speakerLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="capitalize">{activeExpressionSummary}</span>
             </div>
           </div>
 
           <CharacterStage
+            project={activeProject}
             background={background}
             aspectRatio={aspectRatio}
             currentLine={activeLine}
             showBubble={showBubble}
             activeWordIndex={activeWordIndex}
+            isPrePause={isPrePause}
           />
 
           {/* ============================================================
@@ -865,15 +1501,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleTogglePlay}
-                  disabled={isExporting || isPreparingBatch}
+                  disabled={isExporting}
                   className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border-2 border-[#18181B] bg-[#18181B] px-4 py-2 text-xs font-bold text-white hover:bg-[#27272A] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {isPreparingBatch ? (
-                    <>
-                      <Play className="h-4 w-4 animate-pulse" aria-hidden="true" />
-                      <span>Menyiapkan Suara (2x TTS)...</span>
-                    </>
-                  ) : isPlaying ? (
+                  {isPlaying ? (
                     <>
                       <Pause className="h-4 w-4" aria-hidden="true" />
                       <span>Jeda</span>
@@ -945,36 +1576,30 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* Background Segmented Control */}
+                {/* Dynamic Project Scene Switcher */}
                 <div
                   role="group"
                   aria-label="Pilih latar statis"
                   className="inline-flex items-center rounded-lg border border-[#18181B]/20 bg-[#ECE7DC] p-1"
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleManualBackground('courtyard')}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      background === 'courtyard'
-                        ? 'bg-white text-[#18181B] shadow-sm'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Kampus</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleManualBackground('library')}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      background === 'library'
-                        ? 'bg-white text-[#18181B] shadow-sm'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Perpustakaan</span>
-                  </button>
+                  {activeProject.scenes.map((scene) => {
+                    const SceneIcon = getSceneIcon(scene.id);
+                    return (
+                      <button
+                        key={scene.id}
+                        type="button"
+                        onClick={() => handleManualBackground(scene.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          background === scene.id
+                            ? 'bg-white text-[#18181B] shadow-sm'
+                            : 'text-[#52525B] hover:text-[#18181B]'
+                        }`}
+                      >
+                        <SceneIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{scene.shortLabel}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Silent Pause / Clear Bubble Toggle */}
@@ -1085,7 +1710,7 @@ export default function App() {
 
                   <p className="text-xs text-[#52525B]">
                     {ttsMode === 'gemini'
-                      ? 'Akting suara natural sesuai emosi panik, datar, seram & gender karakter.'
+                      ? 'Akting suara natural sesuai emosi panik, melotot, santai & punchline.'
                       : 'Menggunakan suara bawaan sistem tanpa kuota server.'}
                   </p>
                 </div>
@@ -1113,22 +1738,29 @@ export default function App() {
                   <div>
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <label
-                        htmlFor="raka-voice-select"
+                        htmlFor="left-voice-select"
                         className="text-xs font-semibold text-[#52525B]"
                       >
-                        Raka (Suara Pria)
+                        {activeProject.leftCharacter.name} (Suara Pria)
                       </label>
                       <button
                         type="button"
                         onClick={() => {
                           setTtsError(null);
+                          const sampleText =
+                            activeProject.castMode === 'pasutri'
+                              ? 'Logika perempuan memang di luar jangkauan Google.'
+                              : 'Gawat Nadia! Daftar pustaka skripsiku hilang sepuluh halaman!';
                           speakWithWordSync({
-                            text: 'Gawat Nadia! Daftar pustaka skripsiku hilang sepuluh halaman!',
-                            speaker: 'raka',
-                            mood: 'panic',
+                            text: sampleText,
+                            speaker: activeProject.leftCharacter.id,
+                            mood:
+                              activeProject.castMode === 'pasutri'
+                                ? 'santai'
+                                : 'panic',
                             ttsMode,
-                            geminiVoiceName: rakaGeminiVoice,
-                            voiceURI: rakaVoiceURI,
+                            geminiVoiceName: leftGeminiVoice,
+                            voiceURI: leftVoiceURI,
                             rateMultiplier: speechRate,
                             muted: false,
                             onWordChange: () => {},
@@ -1144,9 +1776,11 @@ export default function App() {
 
                     {ttsMode === 'gemini' ? (
                       <select
-                        id="raka-voice-select"
-                        value={rakaGeminiVoice}
-                        onChange={(e) => setRakaGeminiVoice(e.target.value)}
+                        id="left-voice-select"
+                        value={leftGeminiVoice}
+                        onChange={(e) =>
+                          updateActiveVoiceField({ leftGemini: e.target.value })
+                        }
                         className="w-full rounded-lg border border-[#18181B]/25 bg-white px-2.5 py-2 text-xs text-[#18181B]"
                       >
                         {GEMINI_MALE_VOICES.map((v) => (
@@ -1157,9 +1791,11 @@ export default function App() {
                       </select>
                     ) : (
                       <select
-                        id="raka-voice-select"
-                        value={rakaVoiceURI}
-                        onChange={(e) => setRakaVoiceURI(e.target.value)}
+                        id="left-voice-select"
+                        value={leftVoiceURI}
+                        onChange={(e) =>
+                          updateActiveVoiceField({ leftURI: e.target.value })
+                        }
                         className="w-full rounded-lg border border-[#18181B]/25 bg-white px-2.5 py-2 text-xs text-[#18181B]"
                       >
                         {indonesianFirstVoices.length === 0 ? (
@@ -1178,22 +1814,29 @@ export default function App() {
                   <div>
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <label
-                        htmlFor="nadia-voice-select"
+                        htmlFor="right-voice-select"
                         className="text-xs font-semibold text-[#52525B]"
                       >
-                        Nadia (Suara Wanita)
+                        {activeProject.rightCharacter.name} (Suara Wanita)
                       </label>
                       <button
                         type="button"
                         onClick={() => {
                           setTtsError(null);
+                          const sampleText =
+                            activeProject.castMode === 'pasutri'
+                              ? 'Lha aku ini bagian dari rumah tangga, Mas!'
+                              : 'Raka, coba tenang dulu. Filenya ada di folder unduhan, bukan di dunia lain.';
                           speakWithWordSync({
-                            text: 'Raka, coba tenang dulu. Filenya ada di folder unduhan, bukan di dunia lain.',
-                            speaker: 'nadia',
-                            mood: 'deadpan',
+                            text: sampleText,
+                            speaker: activeProject.rightCharacter.id,
+                            mood:
+                              activeProject.castMode === 'pasutri'
+                                ? 'smirk'
+                                : 'deadpan',
                             ttsMode,
-                            geminiVoiceName: nadiaGeminiVoice,
-                            voiceURI: nadiaVoiceURI,
+                            geminiVoiceName: rightGeminiVoice,
+                            voiceURI: rightVoiceURI,
                             rateMultiplier: speechRate,
                             muted: false,
                             onWordChange: () => {},
@@ -1209,9 +1852,13 @@ export default function App() {
 
                     {ttsMode === 'gemini' ? (
                       <select
-                        id="nadia-voice-select"
-                        value={nadiaGeminiVoice}
-                        onChange={(e) => setNadiaGeminiVoice(e.target.value)}
+                        id="right-voice-select"
+                        value={rightGeminiVoice}
+                        onChange={(e) =>
+                          updateActiveVoiceField({
+                            rightGemini: e.target.value,
+                          })
+                        }
                         className="w-full rounded-lg border border-[#18181B]/25 bg-white px-2.5 py-2 text-xs text-[#18181B]"
                       >
                         {GEMINI_FEMALE_VOICES.map((v) => (
@@ -1222,9 +1869,11 @@ export default function App() {
                       </select>
                     ) : (
                       <select
-                        id="nadia-voice-select"
-                        value={nadiaVoiceURI}
-                        onChange={(e) => setNadiaVoiceURI(e.target.value)}
+                        id="right-voice-select"
+                        value={rightVoiceURI}
+                        onChange={(e) =>
+                          updateActiveVoiceField({ rightURI: e.target.value })
+                        }
                         className="w-full rounded-lg border border-[#18181B]/25 bg-white px-2.5 py-2 text-xs text-[#18181B]"
                       >
                         {indonesianFirstVoices.length === 0 ? (
@@ -1281,6 +1930,81 @@ export default function App() {
               </div>
             )}
 
+            {/* Permanent Expressive TTS Cache & Audio Download Strip */}
+            {ttsMode === 'gemini' && (
+              <div className="flex flex-col gap-2.5 border-t border-[#18181B]/12 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#52525B] tabular-nums">
+                  <span className="font-semibold text-[#18181B]">
+                    Cache Suara Permanen
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {cacheSummary.cachedCount} / {cacheSummary.totalSpoken} dialog tersimpan
+                  </span>
+                  {cacheSummary.totalBytes > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {(cacheSummary.totalBytes / (1024 * 1024)).toFixed(2)} MB
+                      </span>
+                    </>
+                  )}
+                  <span aria-hidden="true">·</span>
+                  <span>Tersimpan permanen (tidak terhapus)</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!cacheSummary.allCached && (
+                    <button
+                      type="button"
+                      disabled={isExporting || isCachingAll || isDownloadingComicWav}
+                      onClick={handleCacheAllVoices}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#18181B] bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:bg-[#ECE7DC] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#D9482B]" aria-hidden="true" />
+                      <span>
+                        {isCachingAll && cacheProgress
+                          ? `Batch Split (${cacheProgress.completed}/${cacheProgress.total})...`
+                          : 'Unduh Batch & Cache Permanen'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isExporting || isCachingAll || isDownloadingComicWav}
+                    onClick={() => {
+                      clearGeminiCooldown();
+                      setSplitterSpeaker(
+                        isRightCharacterSpeaker(activeLine.speaker)
+                          ? activeProject.rightCharacter.id
+                          : activeProject.leftCharacter.id
+                      );
+                      setShowManualSplitter(true);
+                    }}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#18181B]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:border-[#18181B] hover:bg-[#ECE7DC] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Scissors className="h-3.5 w-3.5 text-[#D9482B]" aria-hidden="true" />
+                    <span>Split Manual &amp; Penanda</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isExporting || isCachingAll || isDownloadingComicWav}
+                    onClick={handleDownloadFullComicWav}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#18181B]/25 bg-white px-3 py-1.5 text-xs font-semibold text-[#18181B] hover:border-[#18181B] hover:bg-[#ECE7DC] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#2D6A4F]" aria-hidden="true" />
+                    <span>
+                      {isDownloadingComicWav
+                        ? 'Menyiapkan WAV...'
+                        : 'Unduh Audio Komik (.wav)'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {!showVoicePanel && ttsError && (
               <div
                 role="alert"
@@ -1300,6 +2024,36 @@ export default function App() {
         </section>
 
         {/* ============================================================
+            VISUAL COMIC PANEL STRIP WITH EXPRESSIVE TTS & CACHE
+            ============================================================ */}
+        <ComicStripGrid
+          project={activeProject}
+          lines={scriptLines}
+          currentIndex={currentIndex}
+          isCustomPreview={Boolean(customPreviewLine)}
+          rakaVoiceName={leftGeminiVoice}
+          nadiaVoiceName={rightGeminiVoice}
+          ttsMode={ttsMode}
+          isExporting={isExporting}
+          downloadingLineId={downloadingLineId}
+          onSelectPanel={handleJumpToLine}
+          onDownloadLineWav={handleDownloadLineWav}
+          onOpenPanelSlice={(line, panelIndex) => {
+            clearGeminiCooldown();
+            setEditingPanelSlice({ line, panelIndex });
+          }}
+          onOpenManualSplitter={() => {
+            clearGeminiCooldown();
+            setSplitterSpeaker(
+              isRightCharacterSpeaker(activeLine.speaker)
+                ? activeProject.rightCharacter.id
+                : activeProject.leftCharacter.id
+            );
+            setShowManualSplitter(true);
+          }}
+        />
+
+        {/* ============================================================
             VIDEO EXPORT PANEL (16:9 & 9:16 WITH SYNCED WORD HIGHLIGHT + FX)
             ============================================================ */}
         <section
@@ -1312,7 +2066,7 @@ export default function App() {
                 Ekspor Video Adegan
               </h2>
               <p className="mt-1 text-sm text-[#52525B]">
-                Rekam otomatis sesuai rasio panggung aktif ({aspectRatio}), sinkron dengan narasi suara tanpa terpotong, highlight kata per kata, backsound, dan efek penonton.
+                Rekam otomatis sesuai rasio panggung aktif ({aspectRatio}), sinkron dengan narasi suara tanpa terpotong, highlight kata per kata, backsound, dan efek suara komedi.
               </p>
             </div>
 
@@ -1322,15 +2076,18 @@ export default function App() {
                 value={exportScope}
                 disabled={isExporting}
                 onChange={(e) =>
-                  setExportScope(
-                    e.target.value as 'all' | 'courtyard' | 'library'
-                  )
+                  setExportScope(e.target.value as 'all' | BackgroundScene)
                 }
                 className="min-h-[40px] rounded-lg border border-[#18181B]/25 bg-white px-3 py-2 text-xs font-semibold text-[#18181B]"
               >
-                <option value="all">Semua Babak ({scriptLines.length} baris)</option>
-                <option value="courtyard">Babak 1 · Halaman Kampus</option>
-                <option value="library">Babak 2 · Perpustakaan</option>
+                <option value="all">
+                  Semua Adegan ({scriptLines.length} baris)
+                </option>
+                {activeProject.scenes.map((scene) => (
+                  <option key={scene.id} value={scene.id}>
+                    {scene.label}
+                  </option>
+                ))}
               </select>
 
               {!isExporting ? (
@@ -1443,8 +2200,14 @@ export default function App() {
                 <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[#18181B]/15 bg-[#ECE7DC] p-1">
                   {(
                     [
-                      { id: 'raka', label: 'Raka' },
-                      { id: 'nadia', label: 'Nadia' },
+                      {
+                        id: activeProject.leftCharacter.id,
+                        label: activeProject.leftCharacter.name,
+                      },
+                      {
+                        id: activeProject.rightCharacter.id,
+                        label: activeProject.rightCharacter.name,
+                      },
                       { id: 'none', label: 'Hening' },
                     ] as const
                   ).map((opt) => (
@@ -1473,21 +2236,7 @@ export default function App() {
                     Ekspresi Karakter
                   </span>
                   <div className="flex flex-wrap gap-1.5">
-                    {(customSpeaker === 'raka'
-                      ? [
-                          { id: 'auto', label: 'Otomatis (Konteks)' },
-                          { id: 'panic', label: 'Panik / Teriak' },
-                          { id: 'scared', label: 'Takut / Merinding' },
-                          { id: 'sheepish', label: 'Canggung / Malu' },
-                          { id: 'dramatic', label: 'Dramatis' },
-                        ]
-                      : [
-                          { id: 'auto', label: 'Otomatis (Konteks)' },
-                          { id: 'deadpan', label: 'Datar / Tenang' },
-                          { id: 'smirk', label: 'Menyindir / Puas' },
-                          { id: 'exasperated', label: 'Lelah / Hela Napas' },
-                        ]
-                    ).map((m) => (
+                    {customExpressionOptions.map((m) => (
                       <button
                         key={m.id}
                         type="button"
@@ -1524,7 +2273,7 @@ export default function App() {
                     className="w-full rounded-lg border border-[#18181B]/25 bg-white px-2.5 py-2 text-xs text-[#18181B]"
                   >
                     <option value="auto">Otomatis (Konteks)</option>
-                    {Object.entries(SHOT_LABELS).map(([id, label]) => (
+                    {filteredShotOptions.map(([id, label]) => (
                       <option key={id} value={id}>
                         {label}
                       </option>
@@ -1595,7 +2344,7 @@ export default function App() {
                   placeholder={
                     customSpeaker === 'none'
                       ? 'Mode hening: kedua karakter diam tanpa balon kata.'
-                      : 'Tulis dialog komedi atau seram untuk Raka atau Nadia...'
+                      : `Tulis dialog komedi untuk ${activeProject.leftCharacter.name} atau ${activeProject.rightCharacter.name}...`
                   }
                   className="w-full rounded-lg border border-[#18181B]/25 bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#71717A] focus:border-[#18181B] focus:outline-none disabled:bg-[#ECE7DC] disabled:text-[#71717A]"
                 />
@@ -1652,12 +2401,16 @@ export default function App() {
             <div className="mt-3 max-h-[380px] overflow-y-auto divide-y divide-[#18181B]/10 pr-1">
               {scriptLines.map((line, idx) => {
                 const isActive = !customPreviewLine && idx === currentIndex;
-                const speakerName =
-                  line.speaker === 'raka'
-                    ? 'Raka'
-                    : line.speaker === 'nadia'
-                    ? 'Nadia'
-                    : 'Jeda Hening';
+                const isLeft = isLeftCharacterSpeaker(line.speaker);
+                const isRight = isRightCharacterSpeaker(line.speaker);
+                const speakerName = isLeft
+                  ? activeProject.leftCharacter.name
+                  : isRight
+                  ? activeProject.rightCharacter.name
+                  : 'Aksi / Hening';
+                const sceneMeta = activeProject.scenes.find(
+                  (s) => s.id === line.suggestedScene
+                );
                 const fxSummary = [line.introSfx, line.reactionSfx]
                   .filter((fx): fx is SoundEffectType => !!fx && fx !== 'none')
                   .map(
@@ -1665,6 +2418,21 @@ export default function App() {
                       SFX_LABELS.find((item) => item.id === fx)?.label ?? fx
                   )
                   .join(' · ');
+
+                const isSpoken =
+                  line.speaker !== 'none' && line.text.trim().length > 0;
+                const lineVoiceName = isLeft
+                  ? leftGeminiVoice
+                  : rightGeminiVoice;
+                const isCached =
+                  ttsMode === 'gemini' &&
+                  isSpoken &&
+                  hasCachedSpeechClip({
+                    text: line.text,
+                    speaker: line.speaker,
+                    mood: line.mood,
+                    voiceName: lineVoiceName,
+                  });
 
                 return (
                   <button
@@ -1684,24 +2452,53 @@ export default function App() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <span
-                          className={`font-bold ${
-                            line.speaker === 'raka'
-                              ? 'text-[#D9482B]'
-                              : line.speaker === 'nadia'
-                              ? 'text-[#2D6A4F]'
-                              : 'text-[#71717A]'
-                          }`}
+                          className="font-bold"
+                          style={{
+                            color: isLeft
+                              ? activeProject.leftCharacter.accentColor
+                              : isRight
+                              ? activeProject.rightCharacter.accentColor
+                              : '#71717A',
+                          }}
                         >
                           {speakerName}
                         </span>
+                        {line.timecode && (
+                          <>
+                            <span className="text-[#A1A1AA]" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="text-[#52525B] tabular-nums">
+                              {line.timecode}
+                            </span>
+                          </>
+                        )}
                         <span className="text-[#A1A1AA]" aria-hidden="true">
                           ·
                         </span>
                         <span className="text-[#71717A]">
-                          {line.suggestedScene === 'courtyard'
-                            ? 'Halaman Kampus'
-                            : 'Perpustakaan'}
+                          {sceneMeta?.shortLabel ?? line.suggestedScene}
                         </span>
+                        <span className="text-[#A1A1AA]" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="text-[#52525B] capitalize">
+                          {activeProject.castMode === 'pasutri'
+                            ? `${line.suamiExpression ?? 'santai'} / ${
+                                line.istriExpression ?? 'smirk'
+                              }`
+                            : `${line.rakaExpression} / ${line.nadiaExpression}`}
+                        </span>
+                        {line.preDelayMs && line.preDelayMs > 0 && (
+                          <>
+                            <span className="text-[#A1A1AA]" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-semibold text-[#D9482B] tabular-nums">
+                              Jeda {(line.preDelayMs / 1000).toFixed(1)}d
+                            </span>
+                          </>
+                        )}
                         {fxSummary && (
                           <>
                             <span className="text-[#A1A1AA]" aria-hidden="true">
@@ -1710,10 +2507,22 @@ export default function App() {
                             <span className="text-[#52525B]">{fxSummary}</span>
                           </>
                         )}
+                        {isCached && (
+                          <>
+                            <span className="text-[#A1A1AA]" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-medium text-[#2D6A4F]">
+                              Tersimpan di cache
+                            </span>
+                          </>
+                        )}
                       </div>
                       <p className="mt-0.5 text-sm leading-snug text-[#18181B] line-clamp-2">
                         {line.speaker === 'none'
-                          ? '(Hening sejenak — tanpa balon kata pada kedua karakter)'
+                          ? line.endingCardText ||
+                            line.sfxCue ||
+                            '(Aksi panggung — tanpa balon kata pada kedua karakter)'
                           : line.text}
                       </p>
                     </div>
@@ -1723,7 +2532,92 @@ export default function App() {
             </div>
           </section>
         </div>
+
+        {/* ============================================================
+            ARAHAN EKSEKUSI & CAPTION MEDIA SOSIAL (PROJECT 2+)
+            ============================================================ */}
+        {(activeProject.socialCaption || activeProject.directionNotes) && (
+          <section
+            aria-label="Arahan Eksekusi dan Caption Media Sosial"
+            className="grid grid-cols-1 gap-6 lg:grid-cols-12"
+          >
+            {activeProject.directionNotes &&
+              activeProject.directionNotes.length > 0 && (
+                <div className="lg:col-span-6 rounded-xl border-2 border-[#18181B] bg-[#FAF8F3] p-5">
+                  <h2 className="font-display text-lg font-bold text-[#18181B]">
+                    Arahan Eksekusi
+                  </h2>
+                  <ul className="mt-3 space-y-2 text-sm text-[#3F3F46] list-disc pl-5">
+                    {activeProject.directionNotes.map((note, idx) => (
+                      <li key={idx} className="leading-relaxed">
+                        {note}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            {activeProject.socialCaption && (
+              <div className="lg:col-span-6 rounded-xl border-2 border-[#18181B] bg-[#FAF8F3] p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-display text-lg font-bold text-[#18181B]">
+                    Caption Media Sosial
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={handleCopySocialCaption}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#18181B]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#18181B] hover:border-[#18181B] hover:bg-[#ECE7DC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    {captionCopied ? (
+                      <>
+                        <Check
+                          className="h-3.5 w-3.5 text-[#2D6A4F]"
+                          aria-hidden="true"
+                        />
+                        <span>Tersalin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Salin Caption</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <p className="mt-3 whitespace-pre-line rounded-lg border border-[#18181B]/15 bg-white p-3.5 text-sm leading-relaxed text-[#18181B]">
+                  {activeProject.socialCaption}
+                </p>
+              </div>
+            )}
+          </section>
+        )}
       </main>
+
+      <ManualVoiceSplitterModal
+        isOpen={showManualSplitter}
+        project={activeProject}
+        initialSpeaker={splitterSpeaker}
+        lines={scriptLines}
+        rakaVoiceName={leftGeminiVoice}
+        nadiaVoiceName={rightGeminiVoice}
+        onClose={() => setShowManualSplitter(false)}
+      />
+
+      <PanelSliceModal
+        line={editingPanelSlice?.line ?? null}
+        panelNumber={(editingPanelSlice?.panelIndex ?? 0) + 1}
+        allLines={scriptLines}
+        rakaVoiceName={leftGeminiVoice}
+        nadiaVoiceName={rightGeminiVoice}
+        onClose={() => setEditingPanelSlice(null)}
+      />
+
+      <CreateProjectModal
+        isOpen={showCreateProjectModal}
+        nextProjectNumber={allProjects.length + 1}
+        onClose={() => setShowCreateProjectModal(false)}
+        onCreateProject={handleCreateProject}
+      />
     </div>
   );
 }
