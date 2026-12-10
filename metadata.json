@@ -1,0 +1,6 @@
+{
+  "name": "Raka & Nadia: Panggung Komedi Kampus",
+  "description": "Interactive comic stage scene player featuring static campus backdrops, animated cut-out characters Raka and Nadia, and conditional Indonesian comedy speech bubbles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

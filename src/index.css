@@ -1,0 +1,246 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+
+  body {
+    font-family: var(--font-body);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* ============================================================
+   STATIC-MOVING CHARACTER ANIMATIONS ("TERANIMASI STATIS BERGERAK")
+   Compositor-only transforms for crisp, smooth 60fps stage motion
+   ============================================================ */
+
+/* Subtle idle breathing for both characters when listening or silent */
+@keyframes charIdleBreathe {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scaleY(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) scaleY(1.012) rotate(0.35deg);
+  }
+}
+
+@keyframes charIdleBreatheCalm {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scaleY(1) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) scaleY(1.008) rotate(-0.25deg);
+  }
+}
+
+/* Raka expressive speaking micro-bounce */
+@keyframes rakaSpeakBounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(2px, -9px, 0) scale(1.022) rotate(1.1deg);
+  }
+  45% {
+    transform: translate3d(-1px, -2px, 0) scale(0.995) rotate(-0.5deg);
+  }
+  70% {
+    transform: translate3d(3px, -7px, 0) scale(1.018) rotate(0.9deg);
+  }
+}
+
+/* Raka sheepish / awkward embarrassed sway */
+@keyframes rakaSheepishSway {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  30% {
+    transform: translate3d(-2px, -3px, 0) rotate(-1.2deg) scale(0.995);
+  }
+  65% {
+    transform: translate3d(2px, -1px, 0) rotate(0.9deg) scale(1.005);
+  }
+}
+
+/* Raka terrified / creepy trembling shiver */
+@keyframes rakaScaredShiver {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.99);
+  }
+  20% {
+    transform: translate3d(-2.5px, -1px, 0) rotate(-0.8deg) scale(0.995);
+  }
+  40% {
+    transform: translate3d(2.5px, -2px, 0) rotate(0.7deg) scale(0.99);
+  }
+  60% {
+    transform: translate3d(-2px, 0, 0) rotate(-0.6deg) scale(0.994);
+  }
+  80% {
+    transform: translate3d(2px, -1.5px, 0) rotate(0.6deg) scale(0.992);
+  }
+}
+
+/* Raka dramatic panic / yelling shake with hand-raised energy */
+@keyframes rakaPanicShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.02) rotate(0deg);
+  }
+  12% {
+    transform: translate3d(-4px, -10px, 0) scale(1.045) rotate(-1.6deg);
+  }
+  25% {
+    transform: translate3d(4px, -6px, 0) scale(1.03) rotate(1.5deg);
+  }
+  37% {
+    transform: translate3d(-3px, -11px, 0) scale(1.05) rotate(-1.2deg);
+  }
+  50% {
+    transform: translate3d(3px, -4px, 0) scale(1.025) rotate(1.1deg);
+  }
+  65% {
+    transform: translate3d(-2px, -9px, 0) scale(1.04) rotate(-0.9deg);
+  }
+  80% {
+    transform: translate3d(2px, -5px, 0) scale(1.028) rotate(0.8deg);
+  }
+}
+
+/* Nadia calm deadpan micro-nod & subtle eyebrow/head shift */
+@keyframes nadiaDeadpanNod {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  22% {
+    transform: translate3d(-2px, -3px, 0) rotate(-1.1deg) scale(1.012);
+  }
+  48% {
+    transform: translate3d(0, 1.5px, 0) rotate(0.4deg) scale(1.004);
+  }
+  74% {
+    transform: translate3d(-1.5px, -2px, 0) rotate(-0.7deg) scale(1.01);
+  }
+}
+
+/* Nadia exasperated tired sigh drop */
+@keyframes nadiaExasperatedSigh {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  35% {
+    transform: translate3d(0, 4px, 0) rotate(1.4deg);
+  }
+  70% {
+    transform: translate3d(-1px, 1px, 0) rotate(-0.8deg);
+  }
+}
+
+/* Nadia amused smirk / logical comeback tilt */
+@keyframes nadiaSmirkTilt {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1.01);
+  }
+  30% {
+    transform: translate3d(-3px, -4px, 0) rotate(-1.6deg) scale(1.022);
+  }
+  65% {
+    transform: translate3d(-1px, -1px, 0) rotate(-0.6deg) scale(1.015);
+  }
+}
+
+/* Subtle comic sweat/shock accent floating near Raka when panicking */
+@keyframes comicAccentPulse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.95);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+.anim-char-idle-raka {
+  animation: charIdleBreathe 3.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-char-idle-nadia {
+  animation: charIdleBreatheCalm 4.1s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-raka-speak {
+  animation: rakaSpeakBounce 0.65s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-origin: bottom center;
+}
+
+.anim-raka-sheepish {
+  animation: rakaSheepishSway 2.1s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-raka-scared {
+  animation: rakaScaredShiver 0.36s linear infinite;
+  transform-origin: bottom center;
+}
+
+.anim-raka-panic {
+  animation: rakaPanicShake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  transform-origin: bottom center;
+}
+
+.anim-nadia-deadpan {
+  animation: nadiaDeadpanNod 1.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-nadia-exasperated {
+  animation: nadiaExasperatedSigh 2.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-nadia-smirk {
+  animation: nadiaSmirkTilt 1.5s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-comic-accent {
+  animation: comicAccentPulse 0.75s ease-in-out infinite;
+}
+
+@keyframes objectInsertPush {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.045) translate3d(0, -4px, 0);
+  }
+}
+
+.anim-object-push {
+  animation: objectInsertPush 4.5s ease-out forwards;
+  transform-origin: center center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-char-idle-raka,
+  .anim-char-idle-nadia,
+  .anim-raka-speak,
+  .anim-raka-sheepish,
+  .anim-raka-scared,
+  .anim-raka-panic,
+  .anim-nadia-deadpan,
+  .anim-nadia-exasperated,
+  .anim-nadia-smirk,
+  .anim-comic-accent,
+  .anim-object-push {
+    animation: none !important;
+  }
+}
