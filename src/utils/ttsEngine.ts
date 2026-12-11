@@ -96,11 +96,11 @@ export interface CachedGeminiClip {
 export type ActiveSpeakerId = Exclude<SpeakerId, 'none'>;
 
 export function isLeftCharacterSpeaker(speaker: SpeakerId): boolean {
-  return speaker === 'raka' || speaker === 'suami';
+  return speaker === 'raka' || speaker === 'suami' || speaker === 'jaka';
 }
 
 export function isRightCharacterSpeaker(speaker: SpeakerId): boolean {
-  return speaker === 'nadia' || speaker === 'istri';
+  return speaker === 'nadia' || speaker === 'istri' || speaker === 'pocong';
 }
 
 export interface RawBatchVoiceData {
@@ -613,7 +613,7 @@ export async function downloadAndCacheComicVoices(params: {
   const total = spokenLines.length;
   params.onProgress?.({ completed, total, currentLineId: '' });
 
-  // Detect active speaker IDs from lines (supports raka/nadia and suami/istri)
+  // Detect active speaker IDs from lines (supports raka/nadia, suami/istri, and jaka/pocong)
   const detectedSpeakers = Array.from(
     new Set(spokenLines.map((l) => l.speaker as ActiveSpeakerId))
   );
@@ -627,8 +627,8 @@ export async function downloadAndCacheComicVoices(params: {
       speaker: spk,
       voiceName: isLeft ? params.rakaVoiceName : params.nadiaVoiceName,
       label: isLeft
-        ? params.leftLabel ?? (spk === 'suami' ? 'Suami' : 'Raka')
-        : params.rightLabel ?? (spk === 'istri' ? 'Istri' : 'Nadia'),
+        ? params.leftLabel ?? (spk === 'suami' ? 'Suami' : spk === 'jaka' ? 'Bang Jaka' : 'Raka')
+        : params.rightLabel ?? (spk === 'istri' ? 'Istri' : spk === 'pocong' ? 'Mas Pocong' : 'Nadia'),
     };
   });
 
@@ -1362,16 +1362,20 @@ export function speakWithWordSync(options: SpeakLineOptions): SpeechController {
       ? 1.08
       : mood === 'dramatic' || mood === 'punchline' || mood === 'sok-bijak'
       ? 1.03
-      : mood === 'scared' || mood === 'pasrah'
+      : mood === 'berbisik'
+      ? 0.88
+      : mood === 'scared' || mood === 'pasrah' || mood === 'ketakutan'
       ? 0.92
       : mood === 'sheepish' || mood === 'canggung'
       ? 0.95
       : 1.0
+    : mood === 'teror-senyum'
+    ? 0.9
     : mood === 'deadpan' || mood === 'curiga'
     ? 0.95
     : mood === 'glare' || mood === 'melotot'
     ? 1.06
-    : mood === 'exasperated' || mood === 'kesal'
+    : mood === 'exasperated' || mood === 'kesal' || mood === 'pucat' || mood === 'telepon'
     ? 0.94
     : 0.99;
   const effectiveRate = Math.max(0.75, Math.min(1.35, baseRate * rateMultiplier));

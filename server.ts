@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -130,12 +131,60 @@ function writeCachedEntry(cacheKey: string, value: CachedTtsEntry): void {
   }
 }
 
+type ActiveServerSpeaker = 'raka' | 'nadia' | 'suami' | 'istri' | 'jaka' | 'pocong';
+
+function parseActiveSpeaker(raw: unknown): ActiveServerSpeaker | null {
+  if (
+    raw === 'raka' ||
+    raw === 'nadia' ||
+    raw === 'suami' ||
+    raw === 'istri' ||
+    raw === 'jaka' ||
+    raw === 'pocong'
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+function getDefaultVoiceForSpeaker(speaker: ActiveServerSpeaker | null): string {
+  if (speaker === 'nadia' || speaker === 'istri') return 'Kore';
+  if (speaker === 'pocong') return 'Charon';
+  return 'Puck';
+}
+
 function buildActingStyle(
-  speaker: 'raka' | 'nadia' | 'suami' | 'istri',
+  speaker: ActiveServerSpeaker,
   mood: string
 ): string {
   const nativePrefix =
     'Penutur asli bahasa Indonesia dengan logat, nada bicara, dan intonasi alami sehari-hari di Indonesia (bukan aksen Inggris atau asing), pelafalan huruf R dan vokal bahasa Indonesia yang fasih dan natural.';
+
+  if (speaker === 'jaka') {
+    switch (mood) {
+      case 'panik':
+        return `${nativePrefix} Penjaga pos ronda Betawi-Jawa muda yang kaget setengah mati dan teriak kocak sambil mukul kentongan, intonasi naik heboh dan penuh komedi.`;
+      case 'ketakutan':
+        return `${nativePrefix} Penjaga pos ronda muda Indonesia yang merinding tegang di tengah malam berkabut, suara sedikit gemetar tapi masih berusaha bercanda.`;
+      case 'sok-berani':
+        return `${nativePrefix} Penjaga pos ronda Indonesia yang sok berani, nyablak, dan sinis jenaka menyorot senter ke hantu seolah-olah menghadapi preman kampung.`;
+      default:
+        return `${nativePrefix} Penjaga pos ronda Indonesia yang santai, ceplas-ceplos, dan heran kocak ngobrol tengah malam dengan hantu nyasar.`;
+    }
+  }
+
+  if (speaker === 'pocong') {
+    switch (mood) {
+      case 'galau':
+        return `${nativePrefix} Sosok pocong pria Indonesia yang capek melompat-lompat, suaranya berat serak menggema tapi curhat melas dan kocak seperti anak rantau salah alamat.`;
+      case 'cengengesan':
+        return `${nativePrefix} Sosok pocong pria Indonesia yang cengengesan jenaka, jahil santai, dan sok gaul menimpali obrolan ronda dengan humor ringan.`;
+      case 'kesal-kocak':
+        return `${nativePrefix} Sosok pocong pria Indonesia yang kesel kocak karena dikira maling seprai, nada agak berat seram di awal tapi ujungnya curhat lucu.`;
+      default:
+        return `${nativePrefix} Sosok pocong pria Indonesia dalam horor komedi yang suaranya agak dalam menggema namun logatnya santai, akrab, dan bikin ngakak.`;
+    }
+  }
 
   if (speaker === 'suami') {
     switch (mood) {
@@ -149,6 +198,10 @@ function buildActingStyle(
         return `${nativePrefix} Suami muda Indonesia yang pasrah curhat menghadap kamera ke penonton dengan nada lelah namun kocak dan dramatis.`;
       case 'punchline':
         return `${nativePrefix} Suami muda Indonesia yang sok pintar dan nyeletuk santai melempar punchline komedi ke kamera dengan nada jenaka dan penuh percaya diri.`;
+      case 'ketakutan':
+        return `${nativePrefix} Suami muda Indonesia yang sangat ketakutan, tegang, dan gemetar di tengah malam yang mencekam, suara cemas bergetar dan penuh napas panik.`;
+      case 'berbisik':
+        return `${nativePrefix} Suami muda Indonesia yang berbisik sangat lirih dan tegang di tengah kegelapan malam agar tidak ketahuan, tempo pelan dan mendesak.`;
       default:
         return `${nativePrefix} Suami muda Indonesia yang santai, sok pintar, dan suka mencari pembelaan ringan dalam obrolan rumah tangga sehari-hari dengan istri.`;
     }
@@ -167,6 +220,12 @@ function buildActingStyle(
         return `${nativePrefix} Istri muda Indonesia yang tersanjung manis, ceria, dan menggoda dengan senyum manja sebelum menguji suaminya.`;
       case 'punchline':
         return `${nativePrefix} Istri muda Indonesia yang cerdas, ceplas-ceplos, dan puas melontarkan argumen skakmat yang tak terbantahkan dengan nada santai tapi tajam.`;
+      case 'pucat':
+        return `${nativePrefix} Istri muda Indonesia yang pucat ketakutan, merinding, dan berbisik cemas di tengah malam horor, suara bergetar lirih dan penuh ketegangan.`;
+      case 'teror-senyum':
+        return `${nativePrefix} Sosok perempuan misterius menyeramkan di tengah malam yang tersenyum lebar dan berbisik dingin mengancam, tempo lambat, tenang, mencekam, dan bikin merinding.`;
+      case 'telepon':
+        return `${nativePrefix} Istri muda Indonesia yang menelepon dari kamar mandi dengan nada cemas, bingung, dan tergesa seolah terdengar lewat sambungan telepon.`;
       default:
         return `${nativePrefix} Istri muda Indonesia yang cerewet, cerdas, ceplas-ceplos, dan selalu punya jawaban cepat dalam percakapan komedi suami istri.`;
     }
@@ -206,7 +265,7 @@ function buildActingStyle(
  */
 function buildExpressivePromptText(
   rawText: string,
-  speaker: 'raka' | 'nadia' | 'suami' | 'istri',
+  speaker: ActiveServerSpeaker,
   mood: string
 ): string {
   const clean = rawText
@@ -215,14 +274,30 @@ function buildExpressivePromptText(
     .replace(/\bB-4\b/g, 'B empat');
   if (!clean) return clean;
 
-  if (speaker === 'raka' || speaker === 'suami') {
+  if (speaker === 'pocong') {
+    if (mood === 'cengengesan') {
+      return `<laugh> ${clean}`;
+    }
+    if (mood === 'galau' || mood === 'kesal-kocak') {
+      return `<breath> ${clean}`;
+    }
+    return clean;
+  }
+
+  if (speaker === 'raka' || speaker === 'suami' || speaker === 'jaka') {
     if (mood === 'panic' || mood === 'panik') {
       if (clean.includes('!')) {
         return `<gasp> ${clean}`;
       }
       return `<breath> ${clean}`;
     }
-    if (mood === 'scared' || mood === 'dramatic' || mood === 'pasrah') {
+    if (
+      mood === 'scared' ||
+      mood === 'dramatic' ||
+      mood === 'pasrah' ||
+      mood === 'ketakutan' ||
+      mood === 'berbisik'
+    ) {
       return `<breath> ${clean}`;
     }
     if (
@@ -235,9 +310,12 @@ function buildExpressivePromptText(
     mood === 'exasperated' ||
     mood === 'glare' ||
     mood === 'melotot' ||
-    mood === 'kesal'
+    mood === 'kesal' ||
+    mood === 'pucat' ||
+    mood === 'teror-senyum' ||
+    mood === 'telepon'
   ) {
-    if (clean.includes('!')) {
+    if (clean.includes('!') && mood !== 'teror-senyum') {
       return `<gasp> ${clean}`;
     }
     return `<breath> ${clean}`;
@@ -390,7 +468,7 @@ async function callGeminiTtsWithRetry(params: {
 
 async function generateTtsClip(params: {
   cacheKey: string;
-  speaker: 'raka' | 'nadia' | 'suami' | 'istri';
+  speaker: ActiveServerSpeaker;
   mood: string;
   voiceName: string;
   text: string;
@@ -1230,16 +1308,20 @@ async function splitBatchWavIntoClips(
   return { buffers, ranges, method };
 }
 
-function buildCombinedBatchStyle(
-  speaker: 'raka' | 'nadia' | 'suami' | 'istri'
-): string {
+function buildCombinedBatchStyle(speaker: ActiveServerSpeaker): string {
   const nativePrefix =
     'Penutur asli bahasa Indonesia dengan logat, nada bicara, dan intonasi alami sehari-hari Indonesia (bukan aksen Inggris atau asing).';
+  if (speaker === 'jaka') {
+    return `${nativePrefix} Penjaga pos ronda pria Indonesia yang memerankan komedi horor tengah malam: kadang kaget panik mukul kentongan, kadang sok berani dan nyablak santai ngobrol dengan pocong nyasar. WAJIB berikan jeda diam hening penuh sekitar 1,5 detik di antara setiap paragraf terpisah.`;
+  }
+  if (speaker === 'pocong') {
+    return `${nativePrefix} Sosok pocong pria Indonesia dalam horor komedi yang suaranya agak dalam menggema namun pembawaannya capek galau, melas, kesel kocak, dan cengengesan jenaka. WAJIB berikan jeda diam hening penuh sekitar 1,5 detik di antara setiap paragraf terpisah.`;
+  }
   if (speaker === 'suami') {
-    return `${nativePrefix} Suami muda Indonesia yang memerankan dialog komedi rumah tangga dengan ekspresi berganti-ganti: santai sok pintar, panik membela diri, hingga punchline menghadap kamera. WAJIB berikan jeda diam hening penuh sekitar 1,5 detik di antara setiap paragraf terpisah.`;
+    return `${nativePrefix} Suami muda Indonesia yang memerankan dialog sesuai konteks per paragraf: mulai dari obrolan santai atau panik komedi rumah tangga hingga bisikan gemetar ketakutan di tengah malam horor. WAJIB berikan jeda diam hening penuh sekitar 1,5 detik di antara setiap paragraf terpisah.`;
   }
   if (speaker === 'istri') {
-    return `${nativePrefix} Istri muda Indonesia yang memerankan dialog komedi rumah tangga dengan ekspresi berganti-ganti: cerewet ceplas-ceplos, melotot tegas, tersanjung manis, hingga skakmat cerdas. WAJIB berikan jeda diam hening penuh sekitar 1,5 detik di antara setiap paragraf terpisah.`;
+    return `${nativePrefix} Perempuan muda Indonesia yang memerankan tiap paragraf sesuai emosi naskah: istri cerewet/manja dalam komedi, bisikan pucat ketakutan atau suara telepon cemas, hingga bisikan dingin menyeramkan pada adegan horor. WAJIB berikan jeda diam hening penuh sekitar 1,5 detik di antara setiap paragraf terpisah.`;
   }
   if (speaker === 'raka') {
     return `${nativePrefix} Mahasiswa pria muda Indonesia yang memerankan tiap paragraf dengan ekspresi komedi yang berubah-ubah sesuai tanda baca dan napas (<gasp>, <breath>): ada dialog panik heboh, drama sinetron, bisikan merinding ketakutan, dan canggung malu-malu. WAJIB berikan jeda diam hening penuh sekitar 1,5 detik di antara setiap paragraf terpisah.`;
@@ -1248,7 +1330,7 @@ function buildCombinedBatchStyle(
 }
 
 async function callGeminiTtsBatchWithRetry(params: {
-  speaker: 'raka' | 'nadia' | 'suami' | 'istri';
+  speaker: ActiveServerSpeaker;
   voiceName: string;
   lines: BatchLineInput[];
 }): Promise<{ base64Audio: string; modelUsed: string }> {
@@ -1355,7 +1437,7 @@ async function callGeminiTtsBatchWithRetry(params: {
 }
 
 async function generateBatchRoleClips(params: {
-  speaker: 'raka' | 'nadia' | 'suami' | 'istri';
+  speaker: ActiveServerSpeaker;
   voiceName: string;
   lines: BatchLineInput[];
 }): Promise<Record<string, CachedTtsEntry>> {
@@ -1513,20 +1595,12 @@ async function startServer() {
 
     for (const item of items) {
       const id = typeof item.id === 'string' ? item.id : '';
-      const speaker =
-        item.speaker === 'raka' ||
-        item.speaker === 'nadia' ||
-        item.speaker === 'suami' ||
-        item.speaker === 'istri'
-          ? item.speaker
-          : null;
+      const speaker = parseActiveSpeaker(item.speaker);
       const mood = typeof item.mood === 'string' ? item.mood : 'speak';
       const voiceName =
         typeof item.voiceName === 'string' && ALLOWED_VOICES.has(item.voiceName)
           ? item.voiceName
-          : speaker === 'nadia' || speaker === 'istri'
-          ? 'Kore'
-          : 'Puck';
+          : getDefaultVoiceForSpeaker(speaker);
       const text = typeof item.text === 'string' ? item.text.trim() : '';
 
       if (!id || !speaker || !text) continue;
@@ -1550,16 +1624,9 @@ async function startServer() {
       };
 
       const text = typeof body.text === 'string' ? body.text.trim() : '';
-      const speaker =
-        body.speaker === 'raka' ||
-        body.speaker === 'nadia' ||
-        body.speaker === 'suami' ||
-        body.speaker === 'istri'
-          ? body.speaker
-          : null;
+      const speaker = parseActiveSpeaker(body.speaker);
       const mood = typeof body.mood === 'string' ? body.mood : 'speak';
-      const defaultVoice =
-        speaker === 'nadia' || speaker === 'istri' ? 'Kore' : 'Puck';
+      const defaultVoice = getDefaultVoiceForSpeaker(speaker);
       const voiceName =
         typeof body.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
           ? body.voiceName
@@ -1567,7 +1634,7 @@ async function startServer() {
 
       if (!text || !speaker) {
         res.status(400).json({
-          error: 'Parameter text dan speaker (raka/nadia) wajib diisi.',
+          error: 'Parameter text dan speaker wajib diisi.',
         });
         return;
       }
@@ -1634,15 +1701,8 @@ async function startServer() {
         lines?: unknown;
       };
 
-      const speaker =
-        body.speaker === 'raka' ||
-        body.speaker === 'nadia' ||
-        body.speaker === 'suami' ||
-        body.speaker === 'istri'
-          ? body.speaker
-          : null;
-      const defaultVoice =
-        speaker === 'nadia' || speaker === 'istri' ? 'Kore' : 'Puck';
+      const speaker = parseActiveSpeaker(body.speaker);
+      const defaultVoice = getDefaultVoiceForSpeaker(speaker);
       const voiceName =
         typeof body.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
           ? body.voiceName
@@ -1723,15 +1783,8 @@ async function startServer() {
         forceRealign?: unknown;
       };
 
-      const speaker =
-        body.speaker === 'raka' ||
-        body.speaker === 'nadia' ||
-        body.speaker === 'suami' ||
-        body.speaker === 'istri'
-          ? body.speaker
-          : null;
-      const defaultVoice =
-        speaker === 'nadia' || speaker === 'istri' ? 'Kore' : 'Puck';
+      const speaker = parseActiveSpeaker(body.speaker);
+      const defaultVoice = getDefaultVoiceForSpeaker(speaker);
       const voiceName =
         typeof body.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
           ? body.voiceName
@@ -1872,15 +1925,8 @@ async function startServer() {
         audioBase64?: unknown;
       };
 
-      const speaker =
-        body.speaker === 'raka' ||
-        body.speaker === 'nadia' ||
-        body.speaker === 'suami' ||
-        body.speaker === 'istri'
-          ? body.speaker
-          : null;
-      const defaultVoice =
-        speaker === 'nadia' || speaker === 'istri' ? 'Kore' : 'Puck';
+      const speaker = parseActiveSpeaker(body.speaker);
+      const defaultVoice = getDefaultVoiceForSpeaker(speaker);
       const voiceName =
         typeof body.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
           ? body.voiceName
@@ -2025,12 +2071,115 @@ async function startServer() {
     res.status(404).json({ error: 'Endpoint API TTS tidak ditemukan.' });
   });
 
+  const httpServer = http.createServer(app);
+
   if (!IS_PRODUCTION) {
+    const isHmrDisabled = process.env.DISABLE_HMR === 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(isHmrDisabled
+          ? { hmr: false, ws: false }
+          : { hmr: { server: httpServer }, ws: { server: httpServer } }),
+      },
       appType: 'spa',
     });
+
+    if (isHmrDisabled || vite.config.server.hmr === false) {
+      app.get('/@vite/client', (_req, res) => {
+        res.type('application/javascript').send(`
+const sheetsMap = new Map();
+const linkSheetsMap = new Map();
+if (typeof document !== 'undefined') {
+  document.querySelectorAll('style[data-vite-dev-id]').forEach((el) => {
+    sheetsMap.set(el.getAttribute('data-vite-dev-id'), el);
+  });
+  document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id]').forEach((el) => {
+    linkSheetsMap.set(el.getAttribute('data-vite-dev-id'), el);
+  });
+}
+let lastInsertedStyle;
+export function updateStyle(id, content) {
+  if (linkSheetsMap.has(id)) return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => { lastInsertedStyle = undefined; }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement('afterend', style);
+    }
+    lastInsertedStyle = style;
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  if (linkSheetsMap.has(id)) {
+    document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id="' + CSS.escape(id) + '"]').forEach((el) => el.remove());
+    linkSheetsMap.delete(id);
+  }
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export class ErrorOverlay extends (typeof HTMLElement !== 'undefined' ? HTMLElement : Object) {}
+`);
+      });
+    } else {
+      app.get('/@vite/client', async (req, res, next) => {
+        try {
+          const result = await vite.transformRequest('/@vite/client');
+          if (!result?.code) {
+            next();
+            return;
+          }
+          // Fix Vite 8 middlewareMode empty port (`hostname:` -> `host`) behind HTTPS reverse proxies
+          // and prevent unhandled rejection if WebSocket upgrades are blocked by a proxy.
+          const patchedCode = result.code
+            .replace(
+              /const socketHost = `\$\{null \|\| importMetaUrl\.hostname\}:\$\{hmrPort \|\| importMetaUrl\.port\}\$\{"\/"\}`;/,
+              'const socketHost = `${hmrPort ? `${importMetaUrl.hostname}:${hmrPort}` : importMetaUrl.host}/`;'
+            )
+            .replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              'Promise.resolve(transport.connect(createHMRHandler(handleMessage))).catch(() => {});'
+            );
+          res.type('application/javascript').send(patchedCode);
+        } catch {
+          next();
+        }
+      });
+    }
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
@@ -2042,7 +2191,7 @@ async function startServer() {
     }
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);
   });
 }

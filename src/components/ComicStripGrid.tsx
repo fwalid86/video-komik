@@ -120,11 +120,13 @@ export function ComicStripGrid({
             project.castMode,
             line
           );
-          const speakerName = isLeft
-            ? project.leftCharacter.name
-            : isRight
-            ? project.rightCharacter.name
-            : 'Jeda / Aksi';
+          const speakerName =
+            line.speakerDisplayOverride ||
+            (isLeft
+              ? project.leftCharacter.name
+              : isRight
+              ? project.rightCharacter.name
+              : 'Jeda / Aksi');
           const sceneLabel =
             project.scenes.find((s) => s.id === line.suggestedScene)
               ?.shortLabel ??
@@ -145,38 +147,56 @@ export function ComicStripGrid({
                 type="button"
                 disabled={isExporting}
                 onClick={() => onSelectPanel(idx)}
-                className="relative aspect-[16/10] w-full overflow-hidden border-b border-[#18181B]/15 bg-[#E8E2D5] text-left cursor-pointer disabled:opacity-60"
+                className={`relative aspect-[16/10] w-full overflow-hidden border-b border-[#18181B]/15 text-left cursor-pointer disabled:opacity-60 ${
+                  line.blackoutScreen ? 'bg-[#040406]' : 'bg-[#E8E2D5]'
+                }`}
               >
-                <img
-                  src={preview.src}
-                  alt={preview.alt}
-                  referrerPolicy="no-referrer"
-                  className={`h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] ${
-                    line.backsound === 'suspense' ? 'brightness-[0.82]' : ''
-                  }`}
-                />
-
-                {!preview.isObject && (
-                  <div className="pointer-events-none absolute inset-0 flex items-end justify-between px-3">
-                    <img
-                      src={leftSrc}
-                      alt=""
-                      aria-hidden="true"
-                      referrerPolicy="no-referrer"
-                      className={`h-[78%] w-auto object-contain object-bottom drop-shadow-md transition-opacity ${
-                        isRight ? 'opacity-80' : 'opacity-100'
-                      }`}
-                    />
-                    <img
-                      src={rightSrc}
-                      alt=""
-                      aria-hidden="true"
-                      referrerPolicy="no-referrer"
-                      className={`h-[78%] w-auto object-contain object-bottom drop-shadow-md transition-opacity ${
-                        isLeft ? 'opacity-80' : 'opacity-100'
-                      }`}
-                    />
+                {line.blackoutScreen ? (
+                  <div className="flex h-full w-full flex-col items-center justify-center bg-[#040406] px-4 text-center">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.25em] text-[#F87171]">
+                      CUT TO BLACK · 2 DETIK
+                    </span>
+                    <span className="mt-1.5 font-display text-sm font-bold text-white/90">
+                      &ldquo;{line.text}&rdquo;
+                    </span>
                   </div>
+                ) : (
+                  <>
+                    <img
+                      src={preview.src}
+                      alt={preview.alt}
+                      referrerPolicy="no-referrer"
+                      className={`h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03] ${
+                        line.backsound === 'suspense' ||
+                        line.backsound === 'horror-night'
+                          ? 'brightness-[0.84] contrast-[1.08]'
+                          : ''
+                      }`}
+                    />
+
+                    {!preview.isObject && (
+                      <div className="pointer-events-none absolute inset-0 flex items-end justify-between px-3">
+                        <img
+                          src={leftSrc}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className={`h-[78%] w-auto object-contain object-bottom drop-shadow-md transition-opacity ${
+                            isRight ? 'opacity-80' : 'opacity-100'
+                          }`}
+                        />
+                        <img
+                          src={rightSrc}
+                          alt=""
+                          aria-hidden="true"
+                          referrerPolicy="no-referrer"
+                          className={`h-[78%] w-auto object-contain object-bottom drop-shadow-md transition-opacity ${
+                            isLeft ? 'opacity-80' : 'opacity-100'
+                          }`}
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
 
                 <div
@@ -198,8 +218,8 @@ export function ComicStripGrid({
 
                 {line.sfxCue && (
                   <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between text-[11px] font-bold tracking-wide text-white drop-shadow">
-                    <span>{line.sfxCue}</span>
-                    <span>{sceneLabel}</span>
+                    <span className="truncate">{line.sfxCue}</span>
+                    <span className="shrink-0 ml-2">{sceneLabel}</span>
                   </div>
                 )}
               </button>
@@ -207,27 +227,36 @@ export function ComicStripGrid({
               {/* Panel Dialogue & Permanent Cache Metadata */}
               <div className="flex flex-1 flex-col justify-between p-3.5">
                 <div>
-                  <div className="flex items-center gap-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span
                       style={{
-                        color: isLeft
-                          ? project.leftCharacter.accentColor
-                          : isRight
-                          ? project.rightCharacter.accentColor
-                          : '#71717A',
+                        color:
+                          line.mood === 'teror-senyum'
+                            ? '#DC2626'
+                            : isLeft
+                            ? project.leftCharacter.accentColor
+                            : isRight
+                            ? project.rightCharacter.accentColor
+                            : '#71717A',
                       }}
                       className="font-bold"
                     >
                       {speakerName}
                     </span>
-                    {project.castMode === 'pasutri' && (
+                    {(project.castMode === 'pasutri' ||
+                      project.castMode === 'horor-kocak') && (
                       <>
                         <span className="text-[#A1A1AA]" aria-hidden="true">
                           ·
                         </span>
                         <span className="text-[#52525B]">
-                          {line.suamiExpression ?? 'santai'} /{' '}
-                          {line.istriExpression ?? 'smirk'}
+                          {project.castMode === 'horor-kocak'
+                            ? `${line.jakaExpression ?? 'panik'} / ${
+                                line.pocongExpression ?? 'galau'
+                              }`
+                            : `${line.suamiExpression ?? 'santai'} / ${
+                                line.istriExpression ?? 'smirk'
+                              }`}
                         </span>
                       </>
                     )}

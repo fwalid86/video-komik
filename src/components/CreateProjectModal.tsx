@@ -27,45 +27,78 @@ Nadia: Sekarang jam delapan lewat lima, Raka.
 Raka: Berarti kita masih punya kesempatan... buat pura-pura jadi mahasiswa baru?
 Nadia: Mending kamu siapin alasan yang masuk akal buat dosennya.`;
 
+const DEFAULT_HOROR_KOCAK_STARTER = `Bang Jaka: Woy! Siapa tuh loncat-loncat di balik pohon pisang jam dua pagi?!
+Mas Pocong: Maaf Bang... saya cuma mau numpang ngecas HP di Pos Ronda, kuburan lagi mati lampu.
+Bang Jaka: Hah?! Emang pocong pegang HP?! Terus yang mencet layar siapa?!
+Mas Pocong: Pakai dagu, Bang. Agak pegel sih, makanya saya mampir.`;
+
 function parseStarterLines(params: {
   rawScript: string;
-  castMode: 'pasutri' | 'campus';
+  castMode: 'pasutri' | 'campus' | 'horor-kocak';
   projectId: string;
 }): DialogueLine[] {
   const { rawScript, castMode, projectId } = params;
   const isPasutri = castMode === 'pasutri';
-  const leftId: SpeakerId = isPasutri ? 'suami' : 'raka';
-  const rightId: SpeakerId = isPasutri ? 'istri' : 'nadia';
-  const sceneId = isPasutri ? 'living-room' : 'courtyard';
-  const actLabel = isPasutri
+  const isHororKocak = castMode === 'horor-kocak';
+  const leftId: SpeakerId = isHororKocak
+    ? 'jaka'
+    : isPasutri
+    ? 'suami'
+    : 'raka';
+  const rightId: SpeakerId = isHororKocak
+    ? 'pocong'
+    : isPasutri
+    ? 'istri'
+    : 'nadia';
+  const sceneId = isHororKocak
+    ? 'pos-ronda'
+    : isPasutri
+    ? 'living-room'
+    : 'courtyard';
+  const actLabel = isHororKocak
+    ? 'Scene 1 · Episode Baru Horor Kocak'
+    : isPasutri
     ? 'Scene 1 · Episode Baru Pasutri'
     : 'Babak 1 · Episode Baru Kampus';
-  const backsound = isPasutri ? 'comedy-home' : 'campus';
+  const backsound = isHororKocak
+    ? 'horror-night'
+    : isPasutri
+    ? 'comedy-home'
+    : 'campus';
 
   const rawRows = rawScript
     .split('\n')
     .map((r) => r.trim())
     .filter(Boolean);
 
-  const rows =
-    rawRows.length > 0
-      ? rawRows
-      : (isPasutri ? DEFAULT_PASUTRI_STARTER : DEFAULT_CAMPUS_STARTER).split(
-          '\n'
-        );
+  const fallbackStarter = isHororKocak
+    ? DEFAULT_HOROR_KOCAK_STARTER
+    : isPasutri
+    ? DEFAULT_PASUTRI_STARTER
+    : DEFAULT_CAMPUS_STARTER;
+
+  const rows = rawRows.length > 0 ? rawRows : fallbackStarter.split('\n');
 
   return rows.map((row, idx) => {
     const colonIdx = row.indexOf(':');
     let speaker: SpeakerId = idx % 2 === 0 ? rightId : leftId;
     let text = row;
 
-    if (colonIdx > 0 && colonIdx < 16) {
+    if (colonIdx > 0 && colonIdx < 20) {
       const prefix = row.slice(0, colonIdx).trim().toLowerCase();
       const rest = row.slice(colonIdx + 1).trim();
-      if (prefix.includes('suami') || prefix.includes('raka')) {
+      if (
+        prefix.includes('jaka') ||
+        prefix.includes('suami') ||
+        prefix.includes('raka')
+      ) {
         speaker = leftId;
         text = rest;
-      } else if (prefix.includes('istri') || prefix.includes('nadia')) {
+      } else if (
+        prefix.includes('pocong') ||
+        prefix.includes('istri') ||
+        prefix.includes('nadia')
+      ) {
         speaker = rightId;
         text = rest;
       } else if (prefix.includes('hening')) {
@@ -77,6 +110,8 @@ function parseStarterLines(params: {
     const isLast = idx === rows.length - 1;
     const sfx: SoundEffectType = isLast
       ? 'laugh'
+      : isHororKocak && speaker === leftId && /!|\?/.test(text)
+      ? 'kentongan'
       : speaker === rightId && /!|\?/.test(text) && isPasutri
       ? 'melotot'
       : 'none';
@@ -102,9 +137,12 @@ function parseStarterLines(params: {
       nadiaExpression: resolved.nadiaExpression,
       suamiExpression: resolved.suamiExpression,
       istriExpression: resolved.istriExpression,
+      jakaExpression: resolved.jakaExpression,
+      pocongExpression: resolved.pocongExpression,
       text,
       sfxCue: resolved.suggestedCue,
-      introSfx: sfx === 'melotot' ? 'melotot' : undefined,
+      introSfx:
+        sfx === 'melotot' || sfx === 'kentongan' ? sfx : undefined,
       reactionSfx: isLast ? 'laugh' : undefined,
       postDelayMs: isLast ? 1400 : 850,
     };
@@ -118,34 +156,35 @@ export function CreateProjectModal({
   onCreateProject,
 }: CreateProjectModalProps) {
   const [title, setTitle] = useState<string>(
-    `Suami Selalu Salah! Ep. ${Math.max(2, nextProjectNumber - 1)}`
+    `Horor Kocak RT 04 · Ep. ${Math.max(2, nextProjectNumber - 3)}`
   );
-  const [castMode, setCastMode] = useState<'pasutri' | 'campus'>('pasutri');
-  const [genre, setGenre] = useState<string>('Komedi Rumah Tangga');
+  const [castMode, setCastMode] = useState<'pasutri' | 'campus' | 'horor-kocak'>('horor-kocak');
+  const [genre, setGenre] = useState<string>('Horor Kocak');
   const [durationLabel, setDurationLabel] = useState<string>('45 detik');
   const [aspectRatio, setAspectRatio] = useState<StageAspectRatio>('9:16');
   const [starterScript, setStarterScript] = useState<string>(
-    DEFAULT_PASUTRI_STARTER
+    DEFAULT_HOROR_KOCAK_STARTER
   );
 
   if (!isOpen) return null;
 
-  const handleSwitchTemplate = (mode: 'pasutri' | 'campus') => {
+  const handleSwitchTemplate = (mode: 'pasutri' | 'campus' | 'horor-kocak') => {
     setCastMode(mode);
-    if (mode === 'pasutri') {
+    if (mode === 'horor-kocak') {
+      setGenre('Horor Kocak');
+      setAspectRatio('9:16');
+      setStarterScript(DEFAULT_HOROR_KOCAK_STARTER);
+      setTitle(`Horor Kocak RT 04 · Ep. ${Math.max(2, nextProjectNumber - 3)}`);
+    } else if (mode === 'pasutri') {
       setGenre('Komedi Rumah Tangga');
       setAspectRatio('9:16');
       setStarterScript(DEFAULT_PASUTRI_STARTER);
-      if (title.startsWith('Raka & Nadia')) {
-        setTitle(`Suami Selalu Salah! Ep. ${Math.max(2, nextProjectNumber - 1)}`);
-      }
+      setTitle(`Suami Selalu Salah! Ep. ${Math.max(2, nextProjectNumber - 1)}`);
     } else {
       setGenre('Komedi Kampus');
       setAspectRatio('16:9');
       setStarterScript(DEFAULT_CAMPUS_STARTER);
-      if (title.startsWith('Suami Selalu Salah')) {
-        setTitle(`Raka & Nadia Ep. ${Math.max(2, nextProjectNumber)}`);
-      }
+      setTitle(`Raka & Nadia Ep. ${Math.max(2, nextProjectNumber)}`);
     }
   };
 
@@ -153,7 +192,11 @@ export function CreateProjectModal({
     e.preventDefault();
     const cleanTitle = title.trim() || `Projek Komedi #${nextProjectNumber}`;
     const baseTemplate =
-      castMode === 'pasutri' ? BUILTIN_PROJECTS[1] : BUILTIN_PROJECTS[0];
+      castMode === 'horor-kocak'
+        ? BUILTIN_PROJECTS[4]
+        : castMode === 'pasutri'
+        ? BUILTIN_PROJECTS[1]
+        : BUILTIN_PROJECTS[0];
     const id = `custom-${castMode}-${Date.now()}`;
 
     const lines = parseStarterLines({
@@ -167,7 +210,9 @@ export function CreateProjectModal({
       projectNumber: nextProjectNumber,
       title: cleanTitle,
       subtitle:
-        castMode === 'pasutri'
+        castMode === 'horor-kocak'
+          ? 'Episode serial horor kocak ronda malam Bang Jaka & Mas Pocong.'
+          : castMode === 'pasutri'
           ? 'Episode serial komedi rumah tangga pasutri dengan dialog spontan.'
           : 'Episode serial komedi kampus Raka & Nadia.',
       genre: genre.trim() || baseTemplate.genre,
@@ -201,7 +246,7 @@ export function CreateProjectModal({
                 Buat Projek Episode Baru (Projek {nextProjectNumber})
               </h2>
               <p className="text-xs text-[#52525B]">
-                Lanjutkan serial pasutri atau komedi kampus dengan karakter &amp; latar siap pakai.
+                Pilih serial horor kocak, pasutri, atau komedi kampus dengan karakter &amp; latar siap pakai.
               </p>
             </div>
           </div>
@@ -220,7 +265,24 @@ export function CreateProjectModal({
             <span className="block text-xs font-semibold text-[#52525B] mb-1.5">
               Template Karakter &amp; Latar
             </span>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => handleSwitchTemplate('horor-kocak')}
+                className={`rounded-lg border-2 p-3 text-left transition-colors cursor-pointer ${
+                  castMode === 'horor-kocak'
+                    ? 'border-[#18181B] bg-white shadow-[2px_2px_0px_#18181B]'
+                    : 'border-[#18181B]/20 bg-[#ECE7DC]/60 hover:border-[#18181B]/50'
+                }`}
+              >
+                <div className="text-xs font-extrabold text-[#18181B]">
+                  Horor Kocak (Jaka &amp; Pocong)
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#52525B]">
+                  Pos Ronda &amp; Gang Pisang
+                </div>
+              </button>
+
               <button
                 type="button"
                 onClick={() => handleSwitchTemplate('pasutri')}
@@ -234,7 +296,7 @@ export function CreateProjectModal({
                   Serial Pasutri (Suami &amp; Istri)
                 </div>
                 <div className="mt-0.5 text-[11px] text-[#52525B]">
-                  Ruang Tamu &amp; Meja Makan · Komedi Rumah Tangga
+                  Ruang Tamu &amp; Meja Makan
                 </div>
               </button>
 
@@ -251,7 +313,7 @@ export function CreateProjectModal({
                   Serial Kampus (Raka &amp; Nadia)
                 </div>
                 <div className="mt-0.5 text-[11px] text-[#52525B]">
-                  Halaman Kampus &amp; Perpustakaan · Komedi Kampus
+                  Kampus &amp; Perpustakaan
                 </div>
               </button>
             </div>

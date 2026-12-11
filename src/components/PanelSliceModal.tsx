@@ -70,6 +70,10 @@ export function PanelSliceModal({
       ? 'Suami'
       : speaker === 'istri'
       ? 'Istri'
+      : speaker === 'jaka'
+      ? 'Bang Jaka'
+      : speaker === 'pocong'
+      ? 'Mas Pocong'
       : '';
 
   const stopPlayback = useCallback(() => {

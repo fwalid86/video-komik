@@ -396,6 +396,110 @@
   transform-origin: bottom center;
 }
 
+@keyframes horrorShiverTense {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  20% {
+    transform: translate3d(-2px, -1px, 0) rotate(-0.6deg) scale(0.996);
+  }
+  45% {
+    transform: translate3d(2px, 0, 0) rotate(0.5deg) scale(1);
+  }
+  70% {
+    transform: translate3d(-1.5px, -1.5px, 0) rotate(-0.4deg) scale(0.997);
+  }
+}
+
+@keyframes horrorWhisperLean {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(2px, -3px, 0) rotate(0.9deg) scale(1.01);
+  }
+}
+
+@keyframes perempuanTerorTilt {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-1.4deg) scale(1.02);
+  }
+  50% {
+    transform: translate3d(-2px, -5px, 0) rotate(2.2deg) scale(1.045);
+  }
+}
+
+@keyframes horrorSlowPan {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.07) translate3d(0, 12px, 0);
+  }
+}
+
+.anim-suami-ketakutan {
+  animation: horrorShiverTense 0.42s linear infinite;
+  transform-origin: bottom center;
+}
+
+.anim-suami-berbisik {
+  animation: horrorWhisperLean 2.4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-istri-pucat {
+  animation: horrorShiverTense 0.52s linear infinite;
+  transform-origin: bottom center;
+}
+
+.anim-perempuan-teror {
+  animation: perempuanTerorTilt 2.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+.anim-horror-pan {
+  animation: horrorSlowPan 5.5s ease-out forwards;
+  transform-origin: center center;
+}
+
+@keyframes pocongHopBounce {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scaleX(1) scaleY(1) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(0, 4px, 0) scaleX(1.04) scaleY(0.95) rotate(0.8deg);
+  }
+  45% {
+    transform: translate3d(-4px, -18px, 0) scaleX(0.96) scaleY(1.05) rotate(-2deg);
+  }
+  70% {
+    transform: translate3d(0, 2px, 0) scaleX(1.03) scaleY(0.97) rotate(0.5deg);
+  }
+}
+
+@keyframes jakaSwaggerBob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  35% {
+    transform: translate3d(2px, -5px, 0) rotate(1.4deg) scale(1.018);
+  }
+  70% {
+    transform: translate3d(-1px, -1px, 0) rotate(-0.6deg) scale(1.006);
+  }
+}
+
+.anim-pocong-hop {
+  animation: pocongHopBounce 0.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  transform-origin: bottom center;
+}
+
+.anim-jaka-swagger {
+  animation: jakaSwaggerBob 1.45s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-char-idle-raka,
   .anim-char-idle-nadia,
@@ -416,7 +520,14 @@
   .anim-suami-sok-bijak,
   .anim-suami-pasrah,
   .anim-istri-curiga,
-  .anim-istri-kesal {
+  .anim-istri-kesal,
+  .anim-suami-ketakutan,
+  .anim-suami-berbisik,
+  .anim-istri-pucat,
+  .anim-perempuan-teror,
+  .anim-horror-pan,
+  .anim-pocong-hop,
+  .anim-jaka-swagger {
     animation: none !important;
   }
 }

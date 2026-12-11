@@ -3,7 +3,9 @@ import type {
   CameraShotType,
   CharacterMood,
   IstriExpression,
+  JakaExpression,
   NadiaExpression,
+  PocongExpression,
   RakaExpression,
   SoundEffectType,
   SpeakerId,
@@ -16,6 +18,8 @@ export interface ContextualExpressions {
   nadiaExpression: NadiaExpression;
   suamiExpression: SuamiExpression;
   istriExpression: IstriExpression;
+  jakaExpression?: JakaExpression;
+  pocongExpression?: PocongExpression;
   cameraShot: CameraShotType;
   suggestedCue?: string;
 }
@@ -70,8 +74,30 @@ export function resolveContextualExpressions(params: {
   const isScaryContext =
     sfx === 'creepy' ||
     sfx === 'mencekam' ||
+    sfx === 'piring-pecah' ||
+    sfx === 'cekikikan' ||
+    sfx === 'bisikan' ||
+    sfx === 'detak-jam' ||
     backsound === 'suspense' ||
-    /\b(hantu|seram|horor|gelap|mistis|merinding|berkedip|jangan menoleh|lenyap|hilang|bayangan|suara aneh|setan|kubur|lorong)\b/i.test(
+    backsound === 'horror-night' ||
+    /\b(hantu|seram|horor|gelap|mistis|merinding|berkedip|jangan menoleh|lenyap|hilang|bayangan|suara aneh|setan|kubur|lorong|suara siapa|bawah tempat tidur|jangan bergerak|jangan keluar|tidur di sini|jangan bangunkan|piring|cekikikan|bisik|kamar mandi|berdiri di sampingku)\b/i.test(
+      lower
+    );
+
+  const isWhisperHorrorContext =
+    sfx === 'bisikan' ||
+    /\b(dengar suara itu|jangan bergerak|jangan bangunkan|pelan-pelan|sayang\.\.\.|bisik)\b/i.test(
+      lower
+    );
+
+  const isSinisterTwistContext =
+    /\b(ngajak aku tidur di sini|senyum|mata hitam|perempuan misterius)\b/i.test(
+      lower
+    );
+
+  const isPhoneCallContext =
+    sfx === 'telepon-dering' ||
+    /\b(hp-ku berbunyi|hp berdering|penelepon|angkat telepon|di telepon|kamar mandi)\b/i.test(
       lower
     );
 
@@ -106,6 +132,9 @@ export function resolveContextualExpressions(params: {
   ): CameraShotType => {
     if (explicitShot !== 'auto') return explicitShot;
 
+    if (isPhoneCallContext) {
+      return 'object-phone';
+    }
     if (/\b(buku|anatomi|fisiologi|kedokteran|halaman|kupeluk|baca|referensi)\b/i.test(lower)) {
       return 'object-book';
     }
@@ -128,10 +157,23 @@ export function resolveContextualExpressions(params: {
         speakerMood: 'idle',
         rakaExpression: 'scared',
         nadiaExpression: 'deadpan',
-        suamiExpression: 'panik',
-        istriExpression: 'curiga',
-        cameraShot: inferCameraShot('closeup-raka'),
-        suggestedCue: 'HIIIII...',
+        suamiExpression: 'ketakutan',
+        istriExpression: 'pucat',
+        jakaExpression: 'panik',
+        pocongExpression: 'galau',
+        cameraShot: inferCameraShot('wide'),
+        suggestedCue:
+          sfx === 'pocong-loncat'
+            ? 'BOING! BOING!'
+            : sfx === 'kentongan'
+            ? 'TENG! TENG!'
+            : sfx === 'piring-pecah'
+            ? 'PRANG!!'
+            : sfx === 'cekikikan'
+            ? 'HIHIHI...'
+            : sfx === 'telepon-dering'
+            ? 'KRING!! ISTRI'
+            : 'HIIIII...',
       };
     }
     return {
@@ -140,8 +182,99 @@ export function resolveContextualExpressions(params: {
       nadiaExpression: 'deadpan',
       suamiExpression: 'kabur',
       istriExpression: 'melotot',
+      jakaExpression: 'sok-berani',
+      pocongExpression: 'cengengesan',
       cameraShot: inferCameraShot('wide'),
       suggestedCue: 'KRIK... KRIK...',
+    };
+  }
+
+  if (speaker === 'jaka') {
+    let jakaExpr: JakaExpression;
+    if (
+      explicitMood === 'panik' ||
+      explicitMood === 'ketakutan' ||
+      explicitMood === 'sok-berani' ||
+      explicitMood === 'santai'
+    ) {
+      jakaExpr = explicitMood;
+    } else if (isPanicContext || sfx === 'kentongan') {
+      jakaExpr = 'panik';
+    } else if (isScaryContext) {
+      jakaExpr = 'ketakutan';
+    } else if (
+      /\b(halah|alasan|seprai|maling|kenapa|emang|rimbun|nongkrong)\b/i.test(
+        lower
+      )
+    ) {
+      jakaExpr = 'sok-berani';
+    } else {
+      jakaExpr = 'santai';
+    }
+
+    const pocongListener: PocongExpression =
+      jakaExpr === 'panik' || jakaExpr === 'ketakutan' ? 'galau' : 'cengengesan';
+
+    return {
+      speakerMood: jakaExpr,
+      rakaExpression:
+        jakaExpr === 'panik' || jakaExpr === 'ketakutan' ? 'panic' : 'speak',
+      nadiaExpression: 'deadpan',
+      suamiExpression: jakaExpr === 'panik' ? 'panik' : 'sok-bijak',
+      istriExpression: 'smirk',
+      jakaExpression: jakaExpr,
+      pocongExpression: pocongListener,
+      cameraShot: inferCameraShot(
+        jakaExpr === 'panik' && text.includes('?!')
+          ? 'camera-fourth-wall'
+          : 'closeup-jaka'
+      ),
+      suggestedCue:
+        jakaExpr === 'panik'
+          ? 'PANIK KENTONGAN!'
+          : jakaExpr === 'ketakutan'
+          ? 'MERINDING!'
+          : jakaExpr === 'sok-berani'
+          ? 'SOK BERANI!'
+          : 'HERAN SANTAI',
+    };
+  }
+
+  if (speaker === 'pocong') {
+    let pocongExpr: PocongExpression;
+    if (explicitMood === 'galau' || explicitMood === 'cengengesan') {
+      pocongExpr = explicitMood;
+    } else if (
+      explicitMood === 'kesal-kocak' ||
+      /\b(ori|pingsan|gorengan|tahu bulat|meninggal|hehe|lah)\b/i.test(lower) ||
+      sfx === 'kocak' ||
+      sfx === 'laugh'
+    ) {
+      pocongExpr = 'cengengesan';
+    } else {
+      pocongExpr = 'galau';
+    }
+
+    const jakaListener: JakaExpression =
+      pocongExpr === 'cengengesan' && /\b(tahu bulat|pingsan)\b/i.test(lower)
+        ? 'panik'
+        : 'sok-berani';
+
+    return {
+      speakerMood: explicitMood !== 'auto' ? explicitMood : pocongExpr,
+      rakaExpression: jakaListener === 'panik' ? 'panic' : 'sheepish',
+      nadiaExpression: pocongExpr === 'cengengesan' ? 'smirk' : 'deadpan',
+      suamiExpression: jakaListener === 'panik' ? 'panik' : 'canggung',
+      istriExpression: 'smirk',
+      jakaExpression: jakaListener,
+      pocongExpression: pocongExpr,
+      cameraShot: inferCameraShot(
+        /\b(hajatan|tahu bulat)\b/i.test(lower)
+          ? 'punchline-zoom'
+          : 'closeup-pocong'
+      ),
+      suggestedCue:
+        pocongExpr === 'cengengesan' ? 'CENGENGESAN!' : 'POCONG GALAU',
     };
   }
 
@@ -153,9 +286,15 @@ export function resolveContextualExpressions(params: {
       explicitMood === 'kabur' ||
       explicitMood === 'canggung' ||
       explicitMood === 'sok-bijak' ||
-      explicitMood === 'pasrah'
+      explicitMood === 'pasrah' ||
+      explicitMood === 'ketakutan' ||
+      explicitMood === 'berbisik'
     ) {
       suamiExpr = explicitMood;
+    } else if (isScaryContext && isWhisperHorrorContext) {
+      suamiExpr = 'berbisik';
+    } else if (isScaryContext) {
+      suamiExpr = 'ketakutan';
     } else if (isResignedHusbandContext) {
       suamiExpr = 'pasrah';
     } else if (isKnowItAllHusbandContext) {
@@ -169,7 +308,11 @@ export function resolveContextualExpressions(params: {
     }
 
     const istriListener: IstriExpression =
-      suamiExpr === 'panik' || suamiExpr === 'pasrah'
+      suamiExpr === 'ketakutan' || suamiExpr === 'berbisik'
+        ? isSinisterTwistContext
+          ? 'teror-senyum'
+          : 'pucat'
+        : suamiExpr === 'panik' || suamiExpr === 'pasrah'
         ? 'melotot'
         : suamiExpr === 'canggung'
         ? 'curiga'
@@ -180,14 +323,16 @@ export function resolveContextualExpressions(params: {
     const speakerMood: CharacterMood =
       explicitMood !== 'auto'
         ? explicitMood
-        : isSmugSarcasticContext
+        : isSmugSarcasticContext && !isScaryContext
         ? 'punchline'
         : suamiExpr;
 
     return {
       speakerMood,
       rakaExpression:
-        suamiExpr === 'panik' || suamiExpr === 'pasrah'
+        suamiExpr === 'ketakutan' || suamiExpr === 'berbisik'
+          ? 'scared'
+          : suamiExpr === 'panik' || suamiExpr === 'pasrah'
           ? 'panic'
           : suamiExpr === 'canggung'
           ? 'sheepish'
@@ -195,7 +340,7 @@ export function resolveContextualExpressions(params: {
       nadiaExpression:
         istriListener === 'melotot' || istriListener === 'kesal'
           ? 'exasperated'
-          : istriListener === 'curiga'
+          : istriListener === 'curiga' || istriListener === 'pucat'
           ? 'deadpan'
           : 'smirk',
       suamiExpression: suamiExpr,
@@ -208,7 +353,11 @@ export function resolveContextualExpressions(params: {
           : 'closeup-suami'
       ),
       suggestedCue:
-        speakerMood === 'punchline'
+        suamiExpr === 'ketakutan'
+          ? 'MERINDING · GEMETAR!'
+          : suamiExpr === 'berbisik'
+          ? 'BERBISIK TEGANG...'
+          : speakerMood === 'punchline'
           ? 'PUNCHLINE!'
           : suamiExpr === 'pasrah'
           ? 'PASRAH KE KAMERA'
@@ -229,9 +378,15 @@ export function resolveContextualExpressions(params: {
       explicitMood === 'smirk' ||
       explicitMood === 'awww' ||
       explicitMood === 'curiga' ||
-      explicitMood === 'kesal'
+      explicitMood === 'kesal' ||
+      explicitMood === 'pucat' ||
+      explicitMood === 'teror-senyum'
     ) {
       istriExpr = explicitMood;
+    } else if (isSinisterTwistContext) {
+      istriExpr = 'teror-senyum';
+    } else if (isScaryContext) {
+      istriExpr = 'pucat';
     } else if (explicitMood === 'glare' || isPanicContext) {
       istriExpr = 'melotot';
     } else if (/\b(awww|hehehe|sayang|cinta|cantik)\b/i.test(lower)) {
@@ -245,7 +400,9 @@ export function resolveContextualExpressions(params: {
     }
 
     const suamiListener: SuamiExpression =
-      istriExpr === 'melotot' || istriExpr === 'kesal'
+      istriExpr === 'teror-senyum' || istriExpr === 'pucat'
+        ? 'ketakutan'
+        : istriExpr === 'melotot' || istriExpr === 'kesal'
         ? 'panik'
         : istriExpr === 'curiga'
         ? 'canggung'
@@ -256,14 +413,16 @@ export function resolveContextualExpressions(params: {
         ? explicitMood
         : istriExpr === 'melotot'
         ? 'glare'
-        : isSmugSarcasticContext
+        : isSmugSarcasticContext && !isScaryContext
         ? 'punchline'
         : istriExpr;
 
     return {
       speakerMood,
       rakaExpression:
-        suamiListener === 'panik'
+        suamiListener === 'ketakutan'
+          ? 'scared'
+          : suamiListener === 'panik'
           ? 'panic'
           : suamiListener === 'canggung'
           ? 'sheepish'
@@ -271,16 +430,22 @@ export function resolveContextualExpressions(params: {
       nadiaExpression:
         istriExpr === 'melotot' || istriExpr === 'kesal'
           ? 'exasperated'
-          : istriExpr === 'curiga'
+          : istriExpr === 'curiga' || istriExpr === 'pucat'
           ? 'deadpan'
           : 'smirk',
       suamiExpression: suamiListener,
       istriExpression: istriExpr,
       cameraShot: inferCameraShot(
-        speakerMood === 'punchline' ? 'punchline-zoom' : 'closeup-istri'
+        speakerMood === 'punchline' || istriExpr === 'teror-senyum'
+          ? 'punchline-zoom'
+          : 'closeup-istri'
       ),
       suggestedCue:
-        istriExpr === 'melotot'
+        istriExpr === 'teror-senyum'
+          ? 'PLOT TWIST · MATA HITAM!'
+          : istriExpr === 'pucat'
+          ? 'WAJAH PUCAT · KETAKUTAN'
+          : istriExpr === 'melotot'
           ? 'MELOTOT!'
           : istriExpr === 'kesal'
           ? 'KESAL!'

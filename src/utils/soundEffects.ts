@@ -11,6 +11,7 @@ let noiseBuffer: AudioBuffer | null = null;
 let currentBacksoundMood: BacksoundMood = 'none';
 let backsoundTimer: number | null = null;
 let backsoundStep = 0;
+let isMasterMuted = false;
 let isBacksoundEnabled = true;
 let isSpeechDucking = false;
 
@@ -26,7 +27,7 @@ function ensureAudioGraph(): AudioContext | null {
 
     audioCtx = new Ctx();
     masterGain = audioCtx.createGain();
-    masterGain.gain.value = 0.9;
+    masterGain.gain.value = isMasterMuted ? 0 : 0.9;
 
     backsoundGain = audioCtx.createGain();
     backsoundGain.gain.value = 0.24;
@@ -124,9 +125,9 @@ export async function prepareExportAudioGraph(): Promise<{
 }
 
 export function setMasterAudioMuted(muted: boolean): void {
-  const ctx = ensureAudioGraph();
-  if (!ctx || !masterGain) return;
-  masterGain.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.04);
+  isMasterMuted = muted;
+  if (!audioCtx || !masterGain) return;
+  masterGain.gain.setTargetAtTime(muted ? 0 : 0.9, audioCtx.currentTime, 0.04);
 }
 
 export function setBacksoundEnabled(enabled: boolean): void {
@@ -290,6 +291,57 @@ function playBacksoundBeat(mood: BacksoundMood, step: number): void {
       eerie.start(now);
       eerie.stop(now + 0.78);
     }
+    return;
+  }
+
+  if (mood === 'horror-night') {
+    // Deep eerie midnight drone + wall clock tick-tock ("02:13 AM") + subtle tense shimmer
+    if (step % 4 === 0) {
+      const drone = ctx.createOscillator();
+      const dFilter = ctx.createBiquadFilter();
+      const dGain = ctx.createGain();
+      drone.type = 'sawtooth';
+      drone.frequency.setValueAtTime(55.0, now);
+      dFilter.type = 'lowpass';
+      dFilter.frequency.setValueAtTime(145, now);
+      dGain.gain.setValueAtTime(0.001, now);
+      dGain.gain.linearRampToValueAtTime(0.34, now + 0.35);
+      dGain.gain.exponentialRampToValueAtTime(0.001, now + 2.05);
+      drone.connect(dFilter);
+      dFilter.connect(dGain);
+      dGain.connect(backsoundGain);
+      drone.start(now);
+      drone.stop(now + 2.1);
+    }
+
+    // Crisp eerie wall clock tick-tock every step
+    const tick = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    tick.type = 'triangle';
+    tick.frequency.setValueAtTime(step % 2 === 0 ? 1120 : 880, now);
+    tGain.gain.setValueAtTime(0.085, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+    tick.connect(tGain);
+    tGain.connect(backsoundGain);
+    tick.start(now);
+    tick.stop(now + 0.04);
+
+    if (step % 4 === 2) {
+      // High ghostly minor-second tension tone
+      [523.25, 554.37].forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.045, now + 0.2);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
+        osc.connect(g);
+        g.connect(backsoundGain!);
+        osc.start(now);
+        osc.stop(now + 1.2);
+      });
+    }
   }
 }
 
@@ -317,6 +369,8 @@ export function startBacksound(mood: BacksoundMood): void {
       ? 290
       : mood === 'library'
       ? 480
+      : mood === 'horror-night'
+      ? 520
       : 450;
   backsoundTimer = window.setInterval(() => {
     playBacksoundBeat(currentBacksoundMood, backsoundStep++);
@@ -612,6 +666,215 @@ export function playContextualSfx(type: SoundEffectType): void {
       stab.stop(now + 0.3);
       break;
     }
+
+    case 'piring-pecah': {
+      // Ceramic plate crash from dark kitchen: loud transient impact + high porcelain shatters
+      const impact = ctx.createOscillator();
+      const impGain = ctx.createGain();
+      impact.type = 'triangle';
+      impact.frequency.setValueAtTime(190, now);
+      impact.frequency.exponentialRampToValueAtTime(48, now + 0.24);
+      impGain.gain.setValueAtTime(0.42, now);
+      impGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      impact.connect(impGain);
+      impGain.connect(sfxGain);
+      impact.start(now);
+      impact.stop(now + 0.3);
+
+      const crashNoise = ctx.createBufferSource();
+      crashNoise.buffer = noiseBuffer;
+      const hiPass = ctx.createBiquadFilter();
+      hiPass.type = 'highpass';
+      hiPass.frequency.setValueAtTime(1600, now);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.38, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      crashNoise.connect(hiPass);
+      hiPass.connect(nGain);
+      nGain.connect(sfxGain);
+      crashNoise.start(now, 0, 0.7);
+
+      // Porcelain shard pings
+      [2150, 2980, 3640, 2520, 4120].forEach((freq, idx) => {
+        const t = now + idx * 0.075;
+        const shard = ctx.createOscillator();
+        const sg = ctx.createGain();
+        shard.type = 'sine';
+        shard.frequency.setValueAtTime(freq, t);
+        shard.frequency.exponentialRampToValueAtTime(freq * 0.88, t + 0.16);
+        sg.gain.setValueAtTime(0.14, t);
+        sg.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        shard.connect(sg);
+        sg.connect(sfxGain!);
+        shard.start(t);
+        shard.stop(t + 0.2);
+      });
+      break;
+    }
+
+    case 'cekikikan': {
+      // Creepy distant female giggle ("hi-hi-hi-hi...") echoing in the dark
+      const giggleOffsets = [0, 0.2, 0.39, 0.6, 0.84];
+      const basePitches = [680, 740, 660, 720, 610];
+      giggleOffsets.forEach((offset, idx) => {
+        const osc = ctx.createOscillator();
+        const mod = ctx.createOscillator();
+        const modGain = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(basePitches[idx], now + offset);
+        osc.frequency.exponentialRampToValueAtTime(
+          basePitches[idx] * 0.86,
+          now + offset + 0.15
+        );
+
+        mod.frequency.value = 18;
+        modGain.gain.value = 28;
+        mod.connect(modGain);
+        modGain.connect(osc.frequency);
+
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1150, now + offset);
+        filter.Q.value = 3.6;
+
+        const peak = Math.max(0.06, 0.17 - idx * 0.02);
+        g.gain.setValueAtTime(0.001, now + offset);
+        g.gain.linearRampToValueAtTime(peak, now + offset + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.17);
+
+        osc.connect(filter);
+        filter.connect(g);
+        g.connect(sfxGain!);
+        osc.start(now + offset);
+        mod.start(now + offset);
+        osc.stop(now + offset + 0.19);
+        mod.stop(now + offset + 0.19);
+      });
+      break;
+    }
+
+    case 'detak-jam': {
+      // Clear 4-beat midnight wall clock tick-tock in quiet room
+      [0, 0.48, 0.96, 1.44].forEach((offset, idx) => {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(idx % 2 === 0 ? 1240 : 940, t);
+        g.gain.setValueAtTime(0.24, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+        osc.connect(g);
+        g.connect(sfxGain!);
+        osc.start(t);
+        osc.stop(t + 0.05);
+      });
+      break;
+    }
+
+    case 'telepon-dering': {
+      // Classic chilling smartphone incoming call double-trill ringtone
+      [0, 0.65].forEach((burst) => {
+        const notes = [880, 1174.66, 1046.5, 1318.51];
+        notes.forEach((freq, idx) => {
+          const t = now + burst + idx * 0.095;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(0.24, t + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+          osc.connect(g);
+          g.connect(sfxGain!);
+          osc.start(t);
+          osc.stop(t + 0.12);
+        });
+      });
+      break;
+    }
+
+    case 'bisikan': {
+      // Eerie breathy whisper rush + deep dread sub fade
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(1400, now);
+      f.frequency.exponentialRampToValueAtTime(620, now + 1.4);
+      f.Q.value = 4.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.25);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+      src.connect(f);
+      f.connect(g);
+      g.connect(sfxGain);
+      src.start(now, 0.1, 1.5);
+
+      const sub = ctx.createOscillator();
+      const sg = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(72, now);
+      sub.frequency.exponentialRampToValueAtTime(38, now + 1.2);
+      sg.gain.setValueAtTime(0.26, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+      sub.connect(sg);
+      sg.connect(sfxGain);
+      sub.start(now);
+      sub.stop(now + 1.35);
+      break;
+    }
+
+    case 'kentongan': {
+      // Hollow wooden bamboo kentongan hits ("TEK! TEK! TEK-TEK!")
+      const hits = [0, 0.22, 0.44, 0.6];
+      hits.forEach((offset, idx) => {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const overtone = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        overtone.type = 'sine';
+        const base = idx % 2 === 0 ? 460 : 520;
+        osc.frequency.setValueAtTime(base, t);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.72, t + 0.14);
+        overtone.frequency.setValueAtTime(base * 2.15, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.32, t + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        osc.connect(g);
+        overtone.connect(g);
+        g.connect(sfxGain!);
+        osc.start(t);
+        overtone.start(t);
+        osc.stop(t + 0.18);
+        overtone.stop(t + 0.18);
+      });
+      break;
+    }
+
+    case 'pocong-loncat': {
+      // Comedic bouncy muffled shroud hop ("BOING-duk! BOING-duk!")
+      [0, 0.36, 0.72].forEach((offset) => {
+        const t = now + offset;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(145, t);
+        osc.frequency.exponentialRampToValueAtTime(310, t + 0.12);
+        osc.frequency.exponentialRampToValueAtTime(110, t + 0.26);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.28, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        osc.connect(g);
+        g.connect(sfxGain!);
+        osc.start(t);
+        osc.stop(t + 0.3);
+      });
+      break;
+    }
   }
 }
 
@@ -635,6 +898,20 @@ export function getSfxDurationMs(type?: SoundEffectType): number {
       return 480;
     case 'gasp':
       return 400;
+    case 'piring-pecah':
+      return 750;
+    case 'cekikikan':
+      return 1050;
+    case 'detak-jam':
+      return 1550;
+    case 'telepon-dering':
+      return 1200;
+    case 'bisikan':
+      return 1450;
+    case 'kentongan':
+      return 850;
+    case 'pocong-loncat':
+      return 1050;
     default:
       return 0;
   }

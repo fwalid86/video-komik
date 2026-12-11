@@ -131,6 +131,8 @@ function isCloseupShot(shot: CameraShotType): boolean {
     shot === 'closeup-nadia' ||
     shot === 'closeup-suami' ||
     shot === 'closeup-istri' ||
+    shot === 'closeup-jaka' ||
+    shot === 'closeup-pocong' ||
     shot === 'punchline-zoom' ||
     shot === 'camera-fourth-wall'
   );
@@ -185,13 +187,19 @@ export function exportStageVideo(options: VideoExportOptions): {
     const width = isVertical ? 720 : 1280;
     const height = isVertical ? 1280 : 720;
     const isPasutri = project.castMode === 'pasutri';
+    const isHororKocak = project.castMode === 'horor-kocak';
 
     // Trigger audio graph resume synchronously inside user gesture call stack
     const exportAudioPromise = prepareExportAudioGraph();
 
     const uniqueSpriteUrls = Array.from(
       new Set(
-        isPasutri
+        isHororKocak
+          ? [
+              ...Object.values(STAGE_ASSETS.jakaSprites),
+              ...Object.values(STAGE_ASSETS.pocongSprites),
+            ]
+          : isPasutri
           ? [
               ...Object.values(STAGE_ASSETS.suamiSprites),
               ...Object.values(STAGE_ASSETS.istriSprites),
@@ -204,9 +212,7 @@ export function exportStageVideo(options: VideoExportOptions): {
     );
 
     const bgEntries = Object.entries(STAGE_ASSETS.backgrounds);
-    const objectShotEntries = isPasutri
-      ? []
-      : Object.entries(STAGE_ASSETS.objectShots);
+    const objectShotEntries = Object.entries(STAGE_ASSETS.objectShots);
 
     const [exportAudio, bgImages, objectImages, spriteResults] =
       await Promise.all([
@@ -345,14 +351,19 @@ export function exportStageVideo(options: VideoExportOptions): {
       ctx.clearRect(0, 0, width, height);
 
       const shot = currentLine.cameraShot ?? 'wide';
-      const objectMode = !isPasutri && isObjectShot(shot);
+      const objectMode = isObjectShot(shot);
+      const isBlackout =
+        Boolean(currentLine.blackoutScreen) ||
+        currentLine.stageAction === 'cut-to-black';
 
       const isLeftSpeaking =
+        !isBlackout &&
         isBubbleVisible &&
         !isPrePause &&
         isLeftCharacterSpeaker(currentLine.speaker) &&
         currentLine.text.trim().length > 0;
       const isRightSpeaking =
+        !isBlackout &&
         isBubbleVisible &&
         !isPrePause &&
         isRightCharacterSpeaker(currentLine.speaker) &&
@@ -365,7 +376,10 @@ export function exportStageVideo(options: VideoExportOptions): {
       const leftImg = spriteMap.get(leftSrc)!;
       const rightImg = spriteMap.get(rightSrc)!;
 
-      if (objectMode) {
+      if (isBlackout) {
+        ctx.fillStyle = '#040406';
+        ctx.fillRect(0, 0, width, height);
+      } else if (objectMode) {
         const objImg = objectShotMap.get(shot)!;
         const pushScale = 1 + lineElapsed * 0.045;
         ctx.save();
@@ -421,11 +435,13 @@ export function exportStageVideo(options: VideoExportOptions): {
         const isZoomLeft =
           shot === 'closeup-raka' ||
           shot === 'closeup-suami' ||
+          shot === 'closeup-jaka' ||
           ((shot === 'punchline-zoom' || shot === 'camera-fourth-wall') &&
             isLeftCharacterSpeaker(currentLine.speaker));
         const isZoomRight =
           shot === 'closeup-nadia' ||
           shot === 'closeup-istri' ||
+          shot === 'closeup-pocong' ||
           (shot === 'punchline-zoom' &&
             isRightCharacterSpeaker(currentLine.speaker));
         const isPunchZoom =
@@ -457,9 +473,23 @@ export function exportStageVideo(options: VideoExportOptions): {
           ctx.translate(-ox, -oy);
         }
 
+        const isHorrorSlowPan =
+          currentLine.stageAction === 'lihat-bawah-ranjang' ||
+          currentBg === 'under-bed-dark';
+
+        if (isHorrorSlowPan) {
+          const panScale = 1.02 + lineElapsed * 0.06;
+          const panShiftY = lineElapsed * (height * 0.03);
+          ctx.translate(width / 2, height / 2 + panShiftY);
+          ctx.scale(panScale, panScale);
+          ctx.translate(-width / 2, -height / 2);
+        }
+
         const bgImg = bgMap.get(currentBg) ?? bgMap.values().next().value!;
         ctx.save();
-        if (currentLine.backsound === 'suspense') {
+        if (currentLine.backsound === 'horror-night') {
+          ctx.filter = 'brightness(0.76) contrast(1.1) saturate(0.85)';
+        } else if (currentLine.backsound === 'suspense') {
           ctx.filter = 'brightness(0.82) contrast(1.06)';
         }
         drawCoverImage(ctx, bgImg, width, height);
@@ -502,16 +532,42 @@ export function exportStageVideo(options: VideoExportOptions): {
           let offsetY = 0;
           let rot = 0;
           let alpha = 1;
-          const scale = speaking ? 1.045 : dimmed ? 0.975 : 1.0;
+          let scale = speaking ? 1.045 : dimmed ? 0.975 : 1.0;
 
           if (side === 'left') {
-            if (isPasutri) {
+            if (isHororKocak) {
+              if (currentLine.jakaExpression === 'panik') {
+                offsetX = Math.sin(t * 28) * 4;
+                offsetY = -Math.abs(Math.sin(t * 15)) * 8;
+                rot = Math.sin(t * 22) * 0.022;
+              } else if (currentLine.jakaExpression === 'ketakutan') {
+                offsetX = Math.sin(t * 32) * 3.5;
+                offsetY = -Math.abs(Math.sin(t * 18)) * 3;
+                rot = Math.sin(t * 26) * 0.014;
+              } else if (speaking && currentLine.jakaExpression === 'sok-berani') {
+                offsetY = -Math.abs(Math.sin(t * 5)) * 5;
+                rot = Math.sin(t * 4) * 0.02;
+              } else if (speaking) {
+                offsetY = -Math.abs(Math.sin(t * 8)) * 5;
+                rot = Math.sin(t * 5) * 0.014;
+              } else {
+                offsetY = -Math.sin(t * 1.8) * 3;
+              }
+            } else if (isPasutri) {
               if (isKaburEnding) {
                 const dashP = Math.min(1, Math.max(0, (lineElapsedSec - 0.3) / 1.1));
                 offsetX = -dashP * width * 0.65;
                 offsetY = -Math.sin(dashP * Math.PI) * 18;
                 rot = -dashP * 0.2;
                 alpha = Math.max(0, 1 - Math.max(0, (dashP - 0.6) / 0.4));
+              } else if (currentLine.suamiExpression === 'ketakutan') {
+                offsetX = Math.sin(t * 32) * 3.5;
+                offsetY = -Math.abs(Math.sin(t * 18)) * 3;
+                rot = Math.sin(t * 26) * 0.014;
+              } else if (currentLine.suamiExpression === 'berbisik') {
+                offsetX = 4;
+                offsetY = Math.sin(t * 2.4) * 2.5;
+                rot = 0.015;
               } else if (currentLine.suamiExpression === 'panik') {
                 offsetX = Math.sin(t * 26) * 4;
                 offsetY = -Math.abs(Math.sin(t * 14)) * 9;
@@ -556,8 +612,29 @@ export function exportStageVideo(options: VideoExportOptions): {
               }
             }
           } else {
-            if (isPasutri) {
-              if (speaking && currentLine.istriExpression === 'melotot') {
+            if (isHororKocak) {
+              if (
+                currentLine.introSfx === 'pocong-loncat' ||
+                (speaking && currentLine.pocongExpression === 'cengengesan')
+              ) {
+                offsetY = -Math.abs(Math.sin(t * 6.5)) * 18;
+                rot = Math.sin(t * 4.5) * 0.025;
+              } else if (speaking) {
+                offsetY = -Math.abs(Math.sin(t * 4)) * 5;
+                rot = Math.sin(t * 3.5) * 0.014;
+              } else {
+                offsetY = -Math.sin(t * 1.6) * 2.5;
+              }
+            } else if (isPasutri) {
+              if (currentLine.istriExpression === 'teror-senyum') {
+                scale = 1.04 + Math.sin(t * 2.4) * 0.018;
+                offsetY = -Math.abs(Math.sin(t * 2.4)) * 3;
+                rot = -0.02 + Math.sin(t * 1.8) * 0.008;
+              } else if (currentLine.istriExpression === 'pucat') {
+                offsetX = Math.sin(t * 28) * 2.5;
+                offsetY = Math.sin(t * 4) * 2;
+                rot = Math.sin(t * 22) * 0.01;
+              } else if (speaking && currentLine.istriExpression === 'melotot') {
                 offsetX = Math.sin(t * 24) * 3.5;
                 offsetY = -Math.abs(Math.sin(t * 12)) * 9;
                 rot = Math.sin(t * 18) * 0.024;
@@ -648,18 +725,21 @@ export function exportStageVideo(options: VideoExportOptions): {
       }
 
       if (
-        (!isBubbleVisible ||
+        ((!isBubbleVisible ||
           currentLine.speaker === 'none' ||
-          currentLine.text.trim().length === 0) &&
+          currentLine.text.trim().length === 0) ||
+          (isBlackout && isPrePause)) &&
         currentLine.sfxCue
       ) {
         ctx.save();
         ctx.font = `800 ${isVertical ? 32 : 30}px "Bricolage Grotesque", sans-serif`;
         ctx.textAlign = 'center';
         ctx.lineWidth = 6;
-        ctx.strokeStyle = '#18181B';
-        ctx.fillStyle = '#FFFDF7';
-        const cueY = currentLine.endingCardText
+        ctx.strokeStyle = isBlackout ? '#09090B' : '#18181B';
+        ctx.fillStyle = isBlackout ? '#94A3B8' : '#FFFDF7';
+        const cueY = isBlackout
+          ? height * 0.5
+          : currentLine.endingCardText
           ? isVertical
             ? height * 0.14
             : height * 0.12
@@ -671,8 +751,8 @@ export function exportStageVideo(options: VideoExportOptions): {
         ctx.restore();
       }
 
-      // Comedic 1-2s Pre-Punchline Anticipation Bubble ("...")
-      if (isPrePause && currentLine.speaker !== 'none') {
+      // Comedic 1-2s Pre-Punchline Anticipation Bubble ("...") — suppressed during Cut To Black 2s silence
+      if (isPrePause && !isBlackout && currentLine.speaker !== 'none') {
         const isLeft = isLeftCharacterSpeaker(currentLine.speaker);
         const dotW = 92;
         const dotH = 54;
@@ -704,8 +784,8 @@ export function exportStageVideo(options: VideoExportOptions): {
         ctx.restore();
       }
 
-      // Ending Punchline Text Card Overlay
-      if (currentLine.endingCardText) {
+      // Ending Punchline / Plot Twist Text Card Overlay
+      if (currentLine.endingCardText && (!isBlackout || !isPrePause)) {
         const cardW = isVertical ? width * 0.88 : width * 0.72;
         const cardPadX = 28;
         const cardPadY = 24;
@@ -729,21 +809,27 @@ export function exportStageVideo(options: VideoExportOptions): {
 
         const cardH = cardPadY * 2 + cardLines.length * cardLineH;
         const cx = (width - cardW) / 2;
-        const cy = isVertical ? height * 0.23 : height * 0.22;
+        const cy = isBlackout
+          ? isVertical
+            ? height * 0.56
+            : height * 0.56
+          : isVertical
+          ? height * 0.23
+          : height * 0.22;
 
         ctx.save();
-        ctx.fillStyle = '#18181B';
+        ctx.fillStyle = isBlackout ? '#450A0A' : '#18181B';
         drawRoundedRectPath(ctx, cx + 6, cy + 7, cardW, cardH, 20);
         ctx.fill();
 
-        ctx.fillStyle = '#FFFDF4';
-        ctx.strokeStyle = '#18181B';
+        ctx.fillStyle = isBlackout ? '#09090B' : '#FFFDF4';
+        ctx.strokeStyle = isBlackout ? '#DC2626' : '#18181B';
         ctx.lineWidth = 4.5;
         drawRoundedRectPath(ctx, cx, cy, cardW, cardH, 20);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = '#18181B';
+        ctx.fillStyle = isBlackout ? '#FEE2E2' : '#18181B';
         ctx.textAlign = 'center';
         cardLines.forEach((txt, idx) => {
           ctx.fillText(
@@ -763,9 +849,9 @@ export function exportStageVideo(options: VideoExportOptions): {
         currentLine.text.trim().length > 0
       ) {
         const isLeft = isLeftCharacterSpeaker(currentLine.speaker);
-        const speakerName = isLeft
-          ? project.leftCharacter.name
-          : project.rightCharacter.name;
+        const speakerName =
+          currentLine.speakerDisplayOverride ??
+          (isLeft ? project.leftCharacter.name : project.rightCharacter.name);
         const isEnergetic =
           currentLine.mood === 'panic' ||
           currentLine.mood === 'panik' ||
@@ -773,13 +859,27 @@ export function exportStageVideo(options: VideoExportOptions): {
           currentLine.mood === 'glare' ||
           currentLine.mood === 'melotot' ||
           currentLine.mood === 'kesal' ||
+          currentLine.mood === 'kesal-kocak' ||
+          currentLine.mood === 'cengengesan' ||
           currentLine.mood === 'punchline';
+        const isTeror = currentLine.mood === 'teror-senyum';
+        const isPhone = currentLine.mood === 'telepon';
+        const isHorror =
+          isBlackout ||
+          (!isHororKocak && currentLine.backsound === 'horror-night') ||
+          currentLine.mood === 'ketakutan' ||
+          currentLine.mood === 'berbisik' ||
+          currentLine.mood === 'pucat' ||
+          isTeror ||
+          isPhone;
         const isScared =
           currentLine.mood === 'scared' ||
           currentLine.mood === 'pasrah' ||
-          currentLine.mood === 'canggung';
+          currentLine.mood === 'canggung' ||
+          currentLine.mood === 'galau';
         const isSweet = currentLine.mood === 'awww';
-        const isSuspicious = currentLine.mood === 'curiga';
+        const isSuspicious =
+          currentLine.mood === 'curiga' || currentLine.mood === 'sok-berani';
         const isCloseup = isCloseupShot(shot);
 
         const bubbleW = isVertical ? width * 0.86 : width * 0.44;
@@ -789,7 +889,7 @@ export function exportStageVideo(options: VideoExportOptions): {
         const lineHeight = fontSize * 1.42;
         const words = tokenizeWords(currentLine.text);
 
-        ctx.font = `${isEnergetic ? '700' : '600'} ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+        ctx.font = `${isEnergetic || isTeror ? '700' : '600'} ${fontSize}px "Plus Jakarta Sans", sans-serif`;
 
         const wrappedLines: Array<Array<{ word: string; index: number; w: number }>> = [];
         let row: Array<{ word: string; index: number; w: number }> = [];
@@ -814,7 +914,9 @@ export function exportStageVideo(options: VideoExportOptions): {
         const headerH = 28;
         const bubbleH = padY * 2 + headerH + wrappedLines.length * lineHeight;
 
-        const bx = isVertical
+        const bx = isBlackout
+          ? (width - bubbleW) / 2
+          : isVertical
           ? (width - bubbleW) / 2
           : isCloseup
           ? isLeft
@@ -823,9 +925,21 @@ export function exportStageVideo(options: VideoExportOptions): {
           : isLeft
           ? width * 0.055
           : width - bubbleW - width * 0.055;
-        const by = isVertical ? height * 0.06 : height * 0.07;
+        const by = isBlackout
+          ? isVertical
+            ? height * 0.25
+            : height * 0.22
+          : isVertical
+          ? height * 0.06
+          : height * 0.07;
 
-        const bubbleFill = isScared
+        const bubbleFill = isTeror
+          ? '#14070A'
+          : isPhone
+          ? '#0B1320'
+          : isHorror
+          ? '#0F1117'
+          : isScared
           ? '#F3F6FA'
           : isSweet
           ? '#FFF7FA'
@@ -834,73 +948,90 @@ export function exportStageVideo(options: VideoExportOptions): {
           : isEnergetic
           ? '#FFFDF4'
           : '#FFFDF9';
+        const bubbleStroke = isTeror
+          ? '#DC2626'
+          : isPhone
+          ? '#38BDF8'
+          : isHorror
+          ? '#334155'
+          : '#18181B';
+        const bubbleShadow = isTeror
+          ? '#450A0A'
+          : isHorror
+          ? '#020617'
+          : '#18181B';
 
         ctx.save();
-        ctx.fillStyle = '#18181B';
+        ctx.fillStyle = bubbleShadow;
         drawRoundedRectPath(ctx, bx + 5, by + 6, bubbleW, bubbleH, 22);
         ctx.fill();
 
         ctx.fillStyle = bubbleFill;
-        ctx.strokeStyle = '#18181B';
+        ctx.strokeStyle = bubbleStroke;
         ctx.lineWidth = 4;
         drawRoundedRectPath(ctx, bx, by, bubbleW, bubbleH, 22);
         ctx.fill();
         ctx.stroke();
 
-        if (!isVertical && isCloseup) {
-          const tailTopY = by + 34;
-          const tailTipY = tailTopY + 12;
-          const tailBaseX = isLeft ? bx + 2 : bx + bubbleW - 2;
-          const tailTipX = isLeft ? bx - 22 : bx + bubbleW + 22;
-          ctx.beginPath();
-          ctx.moveTo(tailBaseX, tailTopY);
-          ctx.lineTo(tailTipX, tailTipY);
-          ctx.lineTo(tailBaseX, tailTopY + 24);
-          ctx.closePath();
-          ctx.fillStyle = bubbleFill;
-          ctx.fill();
+        if (!isBlackout) {
+          if (!isVertical && isCloseup) {
+            const tailTopY = by + 34;
+            const tailTipY = tailTopY + 12;
+            const tailBaseX = isLeft ? bx + 2 : bx + bubbleW - 2;
+            const tailTipX = isLeft ? bx - 22 : bx + bubbleW + 22;
+            ctx.beginPath();
+            ctx.moveTo(tailBaseX, tailTopY);
+            ctx.lineTo(tailTipX, tailTipY);
+            ctx.lineTo(tailBaseX, tailTopY + 24);
+            ctx.closePath();
+            ctx.fillStyle = bubbleFill;
+            ctx.fill();
 
-          ctx.beginPath();
-          ctx.moveTo(tailBaseX, tailTopY);
-          ctx.lineTo(tailTipX, tailTipY);
-          ctx.lineTo(tailBaseX, tailTopY + 24);
-          ctx.strokeStyle = '#18181B';
-          ctx.lineWidth = 4;
-          ctx.stroke();
-        } else {
-          const tailBaseX = isLeft ? bx + 54 : bx + bubbleW - 54;
-          const tailTipX = isLeft ? tailBaseX - 10 : tailBaseX + 10;
-          const tailTopY = by + bubbleH - 2;
-          const tailTipY = by + bubbleH + 24;
-          ctx.beginPath();
-          ctx.moveTo(tailBaseX - 14, tailTopY);
-          ctx.lineTo(tailTipX, tailTipY);
-          ctx.lineTo(tailBaseX + 14, tailTopY);
-          ctx.closePath();
-          ctx.fillStyle = bubbleFill;
-          ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(tailBaseX, tailTopY);
+            ctx.lineTo(tailTipX, tailTipY);
+            ctx.lineTo(tailBaseX, tailTopY + 24);
+            ctx.strokeStyle = bubbleStroke;
+            ctx.lineWidth = 4;
+            ctx.stroke();
+          } else {
+            const tailBaseX = isLeft ? bx + 54 : bx + bubbleW - 54;
+            const tailTipX = isLeft ? tailBaseX - 10 : tailBaseX + 10;
+            const tailTopY = by + bubbleH - 2;
+            const tailTipY = by + bubbleH + 24;
+            ctx.beginPath();
+            ctx.moveTo(tailBaseX - 14, tailTopY);
+            ctx.lineTo(tailTipX, tailTipY);
+            ctx.lineTo(tailBaseX + 14, tailTopY);
+            ctx.closePath();
+            ctx.fillStyle = bubbleFill;
+            ctx.fill();
 
-          ctx.beginPath();
-          ctx.moveTo(tailBaseX - 14, tailTopY + 1);
-          ctx.lineTo(tailTipX, tailTipY);
-          ctx.lineTo(tailBaseX + 14, tailTopY + 1);
-          ctx.strokeStyle = '#18181B';
-          ctx.lineWidth = 4;
-          ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(tailBaseX - 14, tailTopY + 1);
+            ctx.lineTo(tailTipX, tailTipY);
+            ctx.lineTo(tailBaseX + 14, tailTopY + 1);
+            ctx.strokeStyle = bubbleStroke;
+            ctx.lineWidth = 4;
+            ctx.stroke();
+          }
         }
 
         ctx.font = `700 17px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle = isScared
+        ctx.fillStyle = isTeror
+          ? '#F87171'
+          : isPhone
+          ? '#38BDF8'
+          : isHorror
+          ? '#94A3B8'
+          : isScared
           ? '#334155'
           : isLeft
           ? project.leftCharacter.accentColor
           : project.rightCharacter.accentColor;
-        const headerLabel = currentLine.sfxCue
-          ? `${speakerName} · ${currentLine.sfxCue}`
-          : speakerName;
-        ctx.fillText(headerLabel, bx + padX, by + padY + 14);
+        ctx.fillText(speakerName, bx + padX, by + padY + 14);
 
-        ctx.font = `${isEnergetic ? '700' : '600'} ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+        ctx.font = `${isEnergetic || isTeror ? '700' : '600'} ${fontSize}px "Plus Jakarta Sans", sans-serif`;
         wrappedLines.forEach((lineTokens, rIdx) => {
           let cursorX = bx + padX;
           const textY = by + padY + headerH + fontSize + rIdx * lineHeight;
@@ -910,7 +1041,15 @@ export function exportStageVideo(options: VideoExportOptions): {
             const isUpcoming = activeWordIndex >= 0 && tok.index > activeWordIndex;
 
             if (isActive) {
-              ctx.fillStyle = isScared ? '#CBD5E1' : '#FDE047';
+              ctx.fillStyle = isTeror
+                ? '#991B1B'
+                : isPhone
+                ? '#0369A1'
+                : isHorror
+                ? '#334155'
+                : isScared
+                ? '#CBD5E1'
+                : '#FDE047';
               drawRoundedRectPath(
                 ctx,
                 cursorX - 4,
@@ -922,7 +1061,13 @@ export function exportStageVideo(options: VideoExportOptions): {
               ctx.fill();
             }
 
-            ctx.fillStyle = isUpcoming
+            ctx.fillStyle = isHorror
+              ? isActive
+                ? '#FFFFFF'
+                : isUpcoming
+                ? 'rgba(248,250,252,0.52)'
+                : '#F8FAFC'
+              : isUpcoming
               ? 'rgba(24,24,27,0.52)'
               : '#18181B';
             ctx.fillText(tok.word, cursorX, textY);

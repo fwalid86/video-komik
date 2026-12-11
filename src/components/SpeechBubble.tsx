@@ -15,10 +15,10 @@ interface SpeechBubbleProps {
   mood: CharacterMood;
   cameraShot: CameraShotType;
   text: string;
-  sfxCue?: string;
   visible: boolean;
   aspectRatio: StageAspectRatio;
   activeWordIndex: number;
+  hideTail?: boolean;
 }
 
 export function SpeechBubble({
@@ -28,10 +28,10 @@ export function SpeechBubble({
   mood,
   cameraShot,
   text,
-  sfxCue,
   visible,
   aspectRatio,
   activeWordIndex,
+  hideTail = false,
 }: SpeechBubbleProps) {
   const shouldRender =
     visible &&
@@ -46,16 +46,32 @@ export function SpeechBubble({
     mood === 'glare' ||
     mood === 'melotot' ||
     mood === 'kesal' ||
+    mood === 'kesal-kocak' ||
+    mood === 'cengengesan' ||
     mood === 'punchline';
-  const isScared = mood === 'scared' || mood === 'pasrah' || mood === 'canggung';
+  const isScared =
+    mood === 'scared' ||
+    mood === 'pasrah' ||
+    mood === 'canggung' ||
+    mood === 'galau';
+  const isHorror =
+    mood === 'ketakutan' ||
+    mood === 'berbisik' ||
+    mood === 'pucat' ||
+    mood === 'teror-senyum' ||
+    mood === 'telepon';
+  const isTeror = mood === 'teror-senyum';
+  const isPhone = mood === 'telepon';
   const isSweet = mood === 'awww';
-  const isSuspicious = mood === 'curiga';
+  const isSuspicious = mood === 'curiga' || mood === 'sok-berani';
   const isVertical = aspectRatio === '9:16';
   const isCloseup =
     cameraShot === 'closeup-raka' ||
     cameraShot === 'closeup-nadia' ||
     cameraShot === 'closeup-suami' ||
     cameraShot === 'closeup-istri' ||
+    cameraShot === 'closeup-jaka' ||
+    cameraShot === 'closeup-pocong' ||
     cameraShot === 'punchline-zoom' ||
     cameraShot === 'camera-fourth-wall';
 
@@ -71,6 +87,10 @@ export function SpeechBubble({
       ? 'Suami'
       : speaker === 'istri'
       ? 'Istri'
+      : speaker === 'jaka'
+      ? 'Bang Jaka'
+      : speaker === 'pocong'
+      ? 'Mas Pocong'
       : '');
 
   // In 16:9 close-up shots, keep bubble to the side opposite the zoomed face so face stays clear
@@ -79,10 +99,10 @@ export function SpeechBubble({
         isLeft ? 'origin-bottom-left' : 'origin-bottom-right'
       }`
     : isCloseup
-    ? `top-[7%] max-w-[44%] ${
+    ? `top-[4%] sm:top-[7%] max-w-[54%] sm:max-w-[44%] ${
         isLeft
-          ? 'right-[5%] origin-bottom-left'
-          : 'left-[5%] origin-bottom-right'
+          ? 'right-[4%] sm:right-[5%] origin-bottom-left'
+          : 'left-[4%] sm:left-[5%] origin-bottom-right'
       }`
     : `top-[5%] sm:top-[7%] max-w-[82%] sm:max-w-[46%] md:max-w-[43%] ${
         isLeft
@@ -90,7 +110,11 @@ export function SpeechBubble({
           : 'right-[4%] sm:right-[6%] origin-bottom-right'
       }`;
 
-  const bubbleBg = isScared
+  const bubbleBg = isTeror
+    ? '#180B10'
+    : isHorror
+    ? '#0F172A'
+    : isScared
     ? '#F3F6FA'
     : isSweet
     ? '#FFF7FA'
@@ -99,6 +123,12 @@ export function SpeechBubble({
     : isEnergetic
     ? '#FFFDF4'
     : '#FFFDF9';
+
+  const bubbleBorderColor = isTeror
+    ? '#DC2626'
+    : isHorror
+    ? '#334155'
+    : '#18181B';
 
   return (
     <div
@@ -117,11 +147,18 @@ export function SpeechBubble({
             className={`absolute ${positionClass}`}
           >
             <div
-              style={{ backgroundColor: bubbleBg }}
-              className={`relative border-[3px] border-[#18181B] px-4 py-3 sm:px-5 sm:py-4 shadow-[4px_5px_0px_#18181B] ${
+              style={{
+                backgroundColor: bubbleBg,
+                borderColor: bubbleBorderColor,
+              }}
+              className={`relative border-[3px] ${
+                isVertical
+                  ? 'px-4 py-3 sm:px-5 sm:py-4'
+                  : 'px-3 py-2 sm:px-5 sm:py-4'
+              } shadow-[4px_5px_0px_#18181B] ${
                 isEnergetic
                   ? 'rounded-2xl'
-                  : isScared
+                  : isScared || mood === 'berbisik'
                   ? 'rounded-xl border-dashed'
                   : 'rounded-[22px]'
               }`}
@@ -143,31 +180,31 @@ export function SpeechBubble({
                 </svg>
               )}
 
-              {/* Unboxed speaker header with typographic separator */}
-              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold tracking-wide">
+              {/* Unboxed speaker header */}
+              <div className="mb-1 flex items-center text-[11px] sm:text-xs font-bold tracking-wide">
                 <span
                   className={
-                    isScared
+                    isTeror
+                      ? 'text-[#F87171]'
+                      : isPhone
+                      ? 'text-[#38BDF8]'
+                      : isHorror
+                      ? 'text-[#93C5FD]'
+                      : isScared
                       ? 'text-[#334155]'
                       : isLeft
-                      ? speaker === 'suami'
+                      ? speaker === 'suami' || speaker === 'jaka'
                         ? 'text-[#1D4ED8]'
                         : 'text-[#D9482B]'
                       : speaker === 'istri'
                       ? 'text-[#D9482B]'
+                      : speaker === 'pocong'
+                      ? 'text-[#B45309]'
                       : 'text-[#2D6A4F]'
                   }
                 >
                   {resolvedName}
                 </span>
-                {sfxCue && (
-                  <>
-                    <span className="text-[#71717A]" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-[#52525B]">{sfxCue}</span>
-                  </>
-                )}
               </div>
 
               {/* Word-by-word synchronized dialogue copy */}
@@ -175,8 +212,8 @@ export function SpeechBubble({
                 className={`${
                   isVertical
                     ? 'text-[15px] leading-relaxed'
-                    : 'text-[13px] sm:text-[15px] md:text-[16px] leading-snug'
-                } ${isEnergetic ? 'font-bold' : 'font-semibold'}`}
+                    : 'text-[11px] sm:text-[15px] md:text-[16px] leading-snug'
+                } ${isEnergetic || isTeror ? 'font-bold' : 'font-semibold'}`}
               >
                 {words.map((token, idx) => {
                   const isActive = activeWordIndex >= 0 && idx === activeWordIndex;
@@ -188,13 +225,23 @@ export function SpeechBubble({
                       <span
                         className={`inline-block rounded-[4px] transition-colors duration-100 ${
                           isActive
-                            ? isScared
+                            ? isTeror
+                              ? 'bg-[#DC2626] text-white px-1 -mx-0.5 shadow-[0_1px_0_#000]'
+                              : isHorror
+                              ? 'bg-[#38BDF8]/30 text-white px-1 -mx-0.5'
+                              : isScared
                               ? 'bg-[#CBD5E1] text-[#0F172A] px-1 -mx-0.5 shadow-[0_1px_0_#18181B]'
                               : 'bg-[#FDE047] text-[#18181B] px-1 -mx-0.5 shadow-[0_1px_0_#18181B]'
                             : isSpoken
-                            ? 'text-[#18181B]'
+                            ? isHorror
+                              ? 'text-[#F8FAFC]'
+                              : 'text-[#18181B]'
                             : isUpcoming
-                            ? 'text-[#18181B]/55'
+                            ? isHorror
+                              ? 'text-[#F8FAFC]/55'
+                              : 'text-[#18181B]/55'
+                            : isHorror
+                            ? 'text-[#F8FAFC]'
                             : 'text-[#18181B]'
                         }`}
                       >
@@ -207,47 +254,48 @@ export function SpeechBubble({
               </p>
 
               {/* Side tail for 16:9 closeups (pointing sideways toward zoomed face), bottom tail otherwise */}
-              {!isVertical && isCloseup ? (
-                <svg
-                  className={`absolute top-8 h-6 w-5 ${
-                    isLeft ? '-left-[19px]' : '-right-[19px] -scale-x-100'
-                  }`}
-                  viewBox="0 0 20 24"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path d="M20 2 L2 12 L20 22 Z" fill={bubbleBg} />
-                  <path
-                    d="M20 2 L2 12 L20 22"
-                    stroke="#18181B"
-                    strokeWidth="3"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  className={`absolute -bottom-[19px] h-5 w-7 ${
-                    isLeft
-                      ? isVertical
-                        ? 'left-10'
-                        : 'left-7 sm:left-10'
-                      : isVertical
-                      ? 'right-10 -scale-x-100'
-                      : 'right-7 sm:right-10 -scale-x-100'
-                  }`}
-                  viewBox="0 0 28 20"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path d="M2 0 L10 17 L24 0 Z" fill={bubbleBg} />
-                  <path
-                    d="M2 0 L10 17 L24 0"
-                    stroke="#18181B"
-                    strokeWidth="3"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
+              {!hideTail &&
+                (!isVertical && isCloseup ? (
+                  <svg
+                    className={`absolute top-8 h-6 w-5 ${
+                      isLeft ? '-left-[19px]' : '-right-[19px] -scale-x-100'
+                    }`}
+                    viewBox="0 0 20 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 2 L2 12 L20 22 Z" fill={bubbleBg} />
+                    <path
+                      d="M20 2 L2 12 L20 22"
+                      stroke={bubbleBorderColor}
+                      strokeWidth="3"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : (
+                  <svg
+                    className={`absolute -bottom-[19px] h-5 w-7 ${
+                      isLeft
+                        ? isVertical
+                          ? 'left-10'
+                          : 'left-7 sm:left-10'
+                        : isVertical
+                        ? 'right-10 -scale-x-100'
+                        : 'right-7 sm:right-10 -scale-x-100'
+                    }`}
+                    viewBox="0 0 28 20"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 0 L10 17 L24 0 Z" fill={bubbleBg} />
+                    <path
+                      d="M2 0 L10 17 L24 0"
+                      stroke={bubbleBorderColor}
+                      strokeWidth="3"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ))}
             </div>
           </motion.div>
         )}

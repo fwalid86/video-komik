@@ -5,11 +5,14 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
   EyeOff,
   Film,
   FolderPlus,
+  Ghost,
   MessageSquarePlus,
   Monitor,
+  Moon,
   Music,
   Pause,
   Play,
@@ -82,7 +85,7 @@ const CUSTOM_SCRIPTS_STORAGE_KEY = 'komik_studio_scripts_v1';
 const ACTIVE_PROJECT_STORAGE_KEY = 'komik_studio_active_project_v1';
 const PROJECT_VOICES_STORAGE_KEY = 'komik_studio_project_voices_v1';
 
-const DEFAULT_PROJECT_ID = 'suami-paling-jujur';
+const DEFAULT_PROJECT_ID = 'pocong-nyasar-pos-ronda';
 
 const SHOT_LABELS: Record<CameraShotType, string> = {
   wide: 'Wide (Dua Karakter)',
@@ -90,16 +93,26 @@ const SHOT_LABELS: Record<CameraShotType, string> = {
   'closeup-nadia': 'Zoom Wajah Nadia',
   'closeup-suami': 'Zoom Wajah Suami',
   'closeup-istri': 'Zoom Wajah Istri',
+  'closeup-jaka': 'Zoom Wajah Bang Jaka',
+  'closeup-pocong': 'Zoom Wajah Mas Pocong',
   'punchline-zoom': 'Punchline Zoom-In',
   'camera-fourth-wall': 'Hadap Kamera (Punchline)',
   'object-book': 'Objek · Buku Anatomi',
   'object-printer': 'Objek · Printer Koperasi',
   'object-pdf': 'Objek · Layar PDF Skripsi',
   'object-lamp': 'Objek · Lampu Rak B-4',
+  'object-phone': 'Objek · HP Berdering (ISTRI)',
 };
 
 const SFX_LABELS: Array<{ id: SoundEffectType; label: string }> = [
   { id: 'none', label: 'Tanpa Efek' },
+  { id: 'kentongan', label: 'Kentongan Pos Ronda' },
+  { id: 'pocong-loncat', label: 'Lompatan Pocong' },
+  { id: 'piring-pecah', label: 'Piring Pecah (Dapur)' },
+  { id: 'cekikikan', label: 'Cekikikan Perempuan' },
+  { id: 'detak-jam', label: 'Detak Jam 02:13' },
+  { id: 'telepon-dering', label: 'HP Berdering (ISTRI)' },
+  { id: 'bisikan', label: 'Bisikan Mencekam' },
   { id: 'melotot', label: 'Istri Melotot!' },
   { id: 'laugh', label: 'Ketawa Penonton' },
   { id: 'applause', label: 'Tepuk Tangan' },
@@ -112,6 +125,7 @@ const SFX_LABELS: Array<{ id: SoundEffectType; label: string }> = [
 ];
 
 const BACKSOUND_LABELS: Array<{ id: BacksoundMood; label: string }> = [
+  { id: 'horror-night', label: 'Horor Tengah Malam' },
   { id: 'comedy-home', label: 'Komedi Rumah Tangga' },
   { id: 'campus', label: 'Kampus Ceria' },
   { id: 'library', label: 'Perpustakaan Tenang' },
@@ -179,6 +193,9 @@ function readStoredProjectVoices(): Record<string, StoredVoicePair> {
 }
 
 function getSceneIcon(sceneId: BackgroundScene) {
+  if (sceneId === 'pos-ronda' || sceneId === 'bedroom-night') return Moon;
+  if (sceneId === 'gang-pisang') return Ghost;
+  if (sceneId === 'under-bed-dark') return Eye;
   if (sceneId === 'living-room' || sceneId === 'family-room') return Sofa;
   if (sceneId === 'dining') return UtensilsCrossed;
   if (sceneId === 'library') return BookOpen;
@@ -321,10 +338,21 @@ export default function App() {
   const [customMood, setCustomMood] = useState<CharacterMood | 'auto'>('auto');
   const [customShot, setCustomShot] = useState<CameraShotType | 'auto'>('auto');
   const [customSfx, setCustomSfx] = useState<SoundEffectType>(() =>
-    activeProject.castMode === 'pasutri' ? 'melotot' : 'laugh'
+    activeProject.castMode === 'horor-kocak'
+      ? 'kentongan'
+      : activeProject.id === 'jangan-lihat-ke-belakang'
+      ? 'cekikikan'
+      : activeProject.castMode === 'pasutri'
+      ? 'melotot'
+      : 'laugh'
   );
   const [customBacksound, setCustomBacksound] = useState<BacksoundMood>(() =>
-    activeProject.castMode === 'pasutri' ? 'comedy-home' : 'campus'
+    activeProject.id === 'jangan-lihat-ke-belakang' ||
+    activeProject.castMode === 'horor-kocak'
+      ? 'horror-night'
+      : activeProject.castMode === 'pasutri'
+      ? 'comedy-home'
+      : 'campus'
   );
   const [customText, setCustomText] = useState<string>('');
   const [customPreviewLine, setCustomPreviewLine] =
@@ -484,9 +512,22 @@ export default function App() {
       setCustomSpeaker(nextProject.leftCharacter.id);
       setCustomMood('auto');
       setCustomShot('auto');
-      setCustomSfx(nextProject.castMode === 'pasutri' ? 'melotot' : 'laugh');
+      setCustomSfx(
+        nextProject.castMode === 'horor-kocak'
+          ? 'kentongan'
+          : nextProject.id === 'jangan-lihat-ke-belakang'
+          ? 'cekikikan'
+          : nextProject.castMode === 'pasutri'
+          ? 'melotot'
+          : 'laugh'
+      );
       setCustomBacksound(
-        nextProject.castMode === 'pasutri' ? 'comedy-home' : 'campus'
+        nextProject.id === 'jangan-lihat-ke-belakang' ||
+          nextProject.castMode === 'horor-kocak'
+          ? 'horror-night'
+          : nextProject.castMode === 'pasutri'
+          ? 'comedy-home'
+          : 'campus'
       );
       setSplitterSpeaker(nextProject.leftCharacter.id);
     },
@@ -962,6 +1003,8 @@ export default function App() {
         nadiaExpression: resolved.nadiaExpression,
         suamiExpression: resolved.suamiExpression,
         istriExpression: resolved.istriExpression,
+        jakaExpression: resolved.jakaExpression,
+        pocongExpression: resolved.pocongExpression,
         text: '',
         sfxCue: resolved.suggestedCue ?? 'HENYAP...',
         introSfx: customSfx === 'none' ? 'cricket' : customSfx,
@@ -984,13 +1027,22 @@ export default function App() {
       nadiaExpression: resolved.nadiaExpression,
       suamiExpression: resolved.suamiExpression,
       istriExpression: resolved.istriExpression,
+      jakaExpression: resolved.jakaExpression,
+      pocongExpression: resolved.pocongExpression,
       text: trimmed,
       sfxCue: resolved.suggestedCue,
       introSfx:
         customSfx === 'mencekam' ||
         customSfx === 'creepy' ||
         customSfx === 'gasp' ||
-        customSfx === 'melotot'
+        customSfx === 'melotot' ||
+        customSfx === 'piring-pecah' ||
+        customSfx === 'cekikikan' ||
+        customSfx === 'detak-jam' ||
+        customSfx === 'telepon-dering' ||
+        customSfx === 'bisikan' ||
+        customSfx === 'kentongan' ||
+        customSfx === 'pocong-loncat'
           ? customSfx
           : undefined,
       reactionSfx:
@@ -1034,6 +1086,8 @@ export default function App() {
       nadiaExpression: resolved.nadiaExpression,
       suamiExpression: resolved.suamiExpression,
       istriExpression: resolved.istriExpression,
+      jakaExpression: resolved.jakaExpression,
+      pocongExpression: resolved.pocongExpression,
       text: customSpeaker === 'none' ? '' : trimmed,
       sfxCue: resolved.suggestedCue,
       introSfx:
@@ -1044,7 +1098,14 @@ export default function App() {
           : customSfx === 'mencekam' ||
             customSfx === 'creepy' ||
             customSfx === 'gasp' ||
-            customSfx === 'melotot'
+            customSfx === 'melotot' ||
+            customSfx === 'piring-pecah' ||
+            customSfx === 'cekikikan' ||
+            customSfx === 'detak-jam' ||
+            customSfx === 'telepon-dering' ||
+            customSfx === 'bisikan' ||
+            customSfx === 'kentongan' ||
+            customSfx === 'pocong-loncat'
           ? customSfx
           : undefined,
       reactionSfx:
@@ -1185,6 +1246,8 @@ export default function App() {
   const speakerLabel =
     !showBubble || activeLine.speaker === 'none'
       ? 'Hening (Tanpa Balon)'
+      : activeLine.speakerDisplayOverride
+      ? `${activeLine.speakerDisplayOverride} berbicara`
       : isLeftCharacterSpeaker(activeLine.speaker)
       ? `${activeProject.leftCharacter.name} berbicara`
       : `${activeProject.rightCharacter.name} berbicara`;
@@ -1203,6 +1266,16 @@ export default function App() {
     const entries = Object.entries(SHOT_LABELS) as Array<
       [CameraShotType, string]
     >;
+    if (activeProject.castMode === 'horor-kocak') {
+      return entries.filter(
+        ([id]) =>
+          id === 'wide' ||
+          id === 'closeup-jaka' ||
+          id === 'closeup-pocong' ||
+          id === 'punchline-zoom' ||
+          id === 'camera-fourth-wall'
+      );
+    }
     if (activeProject.castMode === 'pasutri') {
       return entries.filter(
         ([id]) =>
@@ -1210,23 +1283,45 @@ export default function App() {
           id === 'closeup-suami' ||
           id === 'closeup-istri' ||
           id === 'punchline-zoom' ||
-          id === 'camera-fourth-wall'
+          id === 'camera-fourth-wall' ||
+          id === 'object-phone'
       );
     }
     return entries.filter(
       ([id]) =>
         id !== 'closeup-suami' &&
         id !== 'closeup-istri' &&
-        id !== 'camera-fourth-wall'
+        id !== 'closeup-jaka' &&
+        id !== 'closeup-pocong' &&
+        id !== 'camera-fourth-wall' &&
+        id !== 'object-phone'
     );
   }, [activeProject.castMode]);
 
   const customExpressionOptions = useMemo(() => {
     const isLeft = isLeftCharacterSpeaker(customSpeaker);
+    if (activeProject.castMode === 'horor-kocak') {
+      return isLeft
+        ? [
+            { id: 'auto', label: 'Otomatis (Konteks)' },
+            { id: 'panik', label: 'Panik / Pukul Kentongan' },
+            { id: 'ketakutan', label: 'Ketakutan / Merinding' },
+            { id: 'sok-berani', label: 'Sok Berani / Senter' },
+            { id: 'santai', label: 'Heran Santai' },
+          ]
+        : [
+            { id: 'auto', label: 'Otomatis (Konteks)' },
+            { id: 'galau', label: 'Galau / Melas Kocak' },
+            { id: 'cengengesan', label: 'Cengengesan / Jahil' },
+            { id: 'kesal-kocak', label: 'Kesal Kocak (Kain Ori)' },
+          ];
+    }
     if (activeProject.castMode === 'pasutri') {
       return isLeft
         ? [
             { id: 'auto', label: 'Otomatis (Konteks)' },
+            { id: 'ketakutan', label: 'Ketakutan / Merinding' },
+            { id: 'berbisik', label: 'Berbisik Lirih' },
             { id: 'santai', label: 'Santai' },
             { id: 'canggung', label: 'Canggung / Garuk Kepala' },
             { id: 'sok-bijak', label: 'Sok Bijak / Punchline' },
@@ -1236,6 +1331,9 @@ export default function App() {
           ]
         : [
             { id: 'auto', label: 'Otomatis (Konteks)' },
+            { id: 'pucat', label: 'Pucat / Ketakutan' },
+            { id: 'teror-senyum', label: 'Senyum Mata Hitam (Teror)' },
+            { id: 'telepon', label: 'Suara di Telepon' },
             { id: 'smirk', label: 'Cerdas / Ceplas-ceplos' },
             { id: 'curiga', label: 'Curiga / Tatap Tajam' },
             { id: 'kesal', label: 'Kesal / Cemberut' },
@@ -1260,6 +1358,11 @@ export default function App() {
   }, [activeProject.castMode, customSpeaker]);
 
   const activeExpressionSummary = useMemo(() => {
+    if (activeProject.castMode === 'horor-kocak') {
+      const leftExpr = activeLine.jakaExpression ?? 'sok-berani';
+      const rightExpr = activeLine.pocongExpression ?? 'galau';
+      return `${activeProject.leftCharacter.name}: ${leftExpr} · ${activeProject.rightCharacter.name}: ${rightExpr}`;
+    }
     if (activeProject.castMode === 'pasutri') {
       const leftExpr = activeLine.suamiExpression ?? 'santai';
       const rightExpr = activeLine.istriExpression ?? 'smirk';
@@ -1675,7 +1778,7 @@ export default function App() {
                   <div
                     role="group"
                     aria-label="Pilih mesin suara"
-                    className="inline-flex items-center rounded-lg border border-[#18181B]/20 bg-[#ECE7DC] p-1"
+                    className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[#18181B]/20 bg-[#ECE7DC] p-1"
                   >
                     <button
                       type="button"
@@ -1684,7 +1787,7 @@ export default function App() {
                         setTtsMode('gemini');
                         setTtsError(null);
                       }}
-                      className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`rounded-md px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         ttsMode === 'gemini'
                           ? 'bg-white text-[#18181B] shadow-sm'
                           : 'text-[#52525B] hover:text-[#18181B]'
@@ -1698,7 +1801,7 @@ export default function App() {
                         setTtsMode('browser');
                         setTtsError(null);
                       }}
-                      className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`rounded-md px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         ttsMode === 'browser'
                           ? 'bg-white text-[#18181B] shadow-sm'
                           : 'text-[#52525B] hover:text-[#18181B]'
@@ -1748,14 +1851,22 @@ export default function App() {
                         onClick={() => {
                           setTtsError(null);
                           const sampleText =
-                            activeProject.castMode === 'pasutri'
+                            activeProject.castMode === 'horor-kocak'
+                              ? 'ALLAHUAKBAR! POCONG! Jangan deket-deket, saya sudah bayar iuran sampah!'
+                              : activeProject.id === 'jangan-lihat-ke-belakang'
+                              ? 'Sayang... jangan bergerak. Kita keluar pelan-pelan.'
+                              : activeProject.castMode === 'pasutri'
                               ? 'Logika perempuan memang di luar jangkauan Google.'
                               : 'Gawat Nadia! Daftar pustaka skripsiku hilang sepuluh halaman!';
                           speakWithWordSync({
                             text: sampleText,
                             speaker: activeProject.leftCharacter.id,
                             mood:
-                              activeProject.castMode === 'pasutri'
+                              activeProject.castMode === 'horor-kocak'
+                                ? 'panik'
+                                : activeProject.id === 'jangan-lihat-ke-belakang'
+                                ? 'berbisik'
+                                : activeProject.castMode === 'pasutri'
                                 ? 'santai'
                                 : 'panic',
                             ttsMode,
@@ -1817,21 +1928,33 @@ export default function App() {
                         htmlFor="right-voice-select"
                         className="text-xs font-semibold text-[#52525B]"
                       >
-                        {activeProject.rightCharacter.name} (Suara Wanita)
+                        {activeProject.rightCharacter.name} (
+                        {activeProject.castMode === 'horor-kocak'
+                          ? 'Suara Hantu Pria'
+                          : 'Suara Wanita'}
+                        )
                       </label>
                       <button
                         type="button"
                         onClick={() => {
                           setTtsError(null);
                           const sampleText =
-                            activeProject.castMode === 'pasutri'
+                            activeProject.castMode === 'horor-kocak'
+                              ? 'Santai dulu, Bang... saya bukan mau nakut-nakutin. Saya nyasar.'
+                              : activeProject.id === 'jangan-lihat-ke-belakang'
+                              ? 'Mas... kamu kan yang ngajak aku tidur di sini...'
+                              : activeProject.castMode === 'pasutri'
                               ? 'Lha aku ini bagian dari rumah tangga, Mas!'
                               : 'Raka, coba tenang dulu. Filenya ada di folder unduhan, bukan di dunia lain.';
                           speakWithWordSync({
                             text: sampleText,
                             speaker: activeProject.rightCharacter.id,
                             mood:
-                              activeProject.castMode === 'pasutri'
+                              activeProject.castMode === 'horor-kocak'
+                                ? 'galau'
+                                : activeProject.id === 'jangan-lihat-ke-belakang'
+                                ? 'teror-senyum'
+                                : activeProject.castMode === 'pasutri'
                                 ? 'smirk'
                                 : 'deadpan',
                             ttsMode,
@@ -1846,7 +1969,9 @@ export default function App() {
                         }}
                         className="text-[11px] font-bold text-[#2D6A4F] hover:underline cursor-pointer"
                       >
-                        Tes Suara Wanita
+                        {activeProject.castMode === 'horor-kocak'
+                          ? 'Tes Suara Pocong'
+                          : 'Tes Suara Wanita'}
                       </button>
                     </div>
 
@@ -1861,7 +1986,10 @@ export default function App() {
                         }
                         className="w-full rounded-lg border border-[#18181B]/25 bg-white px-2.5 py-2 text-xs text-[#18181B]"
                       >
-                        {GEMINI_FEMALE_VOICES.map((v) => (
+                        {(activeProject.castMode === 'horor-kocak'
+                          ? GEMINI_MALE_VOICES
+                          : GEMINI_FEMALE_VOICES
+                        ).map((v) => (
                           <option key={v.id} value={v.id}>
                             {v.label}
                           </option>
@@ -1877,7 +2005,11 @@ export default function App() {
                         className="w-full rounded-lg border border-[#18181B]/25 bg-white px-2.5 py-2 text-xs text-[#18181B]"
                       >
                         {indonesianFirstVoices.length === 0 ? (
-                          <option value="">Suara Wanita Bawaan (id-ID)</option>
+                          <option value="">
+                            {activeProject.castMode === 'horor-kocak'
+                              ? 'Suara Pria Bawaan (id-ID)'
+                              : 'Suara Wanita Bawaan (id-ID)'}
+                          </option>
                         ) : (
                           indonesianFirstVoices.map((v) => (
                             <option key={v.voiceURI} value={v.voiceURI}>
@@ -2344,6 +2476,10 @@ export default function App() {
                   placeholder={
                     customSpeaker === 'none'
                       ? 'Mode hening: kedua karakter diam tanpa balon kata.'
+                      : activeProject.castMode === 'horor-kocak'
+                      ? `Tulis dialog horor kocak untuk ${activeProject.leftCharacter.name} atau ${activeProject.rightCharacter.name}...`
+                      : activeProject.id === 'jangan-lihat-ke-belakang'
+                      ? `Tulis dialog horor untuk ${activeProject.leftCharacter.name} atau ${activeProject.rightCharacter.name}...`
                       : `Tulis dialog komedi untuk ${activeProject.leftCharacter.name} atau ${activeProject.rightCharacter.name}...`
                   }
                   className="w-full rounded-lg border border-[#18181B]/25 bg-white px-3 py-2 text-sm text-[#18181B] placeholder:text-[#71717A] focus:border-[#18181B] focus:outline-none disabled:bg-[#ECE7DC] disabled:text-[#71717A]"
@@ -2403,11 +2539,13 @@ export default function App() {
                 const isActive = !customPreviewLine && idx === currentIndex;
                 const isLeft = isLeftCharacterSpeaker(line.speaker);
                 const isRight = isRightCharacterSpeaker(line.speaker);
-                const speakerName = isLeft
-                  ? activeProject.leftCharacter.name
-                  : isRight
-                  ? activeProject.rightCharacter.name
-                  : 'Aksi / Hening';
+                const speakerName =
+                  line.speakerDisplayOverride ??
+                  (isLeft
+                    ? activeProject.leftCharacter.name
+                    : isRight
+                    ? activeProject.rightCharacter.name
+                    : 'Aksi / Hening');
                 const sceneMeta = activeProject.scenes.find(
                   (s) => s.id === line.suggestedScene
                 );
@@ -2454,11 +2592,16 @@ export default function App() {
                         <span
                           className="font-bold"
                           style={{
-                            color: isLeft
-                              ? activeProject.leftCharacter.accentColor
-                              : isRight
-                              ? activeProject.rightCharacter.accentColor
-                              : '#71717A',
+                            color:
+                              line.mood === 'teror-senyum'
+                                ? '#DC2626'
+                                : line.mood === 'telepon'
+                                ? '#0284C7'
+                                : isLeft
+                                ? activeProject.leftCharacter.accentColor
+                                : isRight
+                                ? activeProject.rightCharacter.accentColor
+                                : '#71717A',
                           }}
                         >
                           {speakerName}
@@ -2483,7 +2626,11 @@ export default function App() {
                           ·
                         </span>
                         <span className="text-[#52525B] capitalize">
-                          {activeProject.castMode === 'pasutri'
+                          {activeProject.castMode === 'horor-kocak'
+                            ? `${line.jakaExpression ?? 'sok-berani'} / ${
+                                line.pocongExpression ?? 'galau'
+                              }`
+                            : activeProject.castMode === 'pasutri'
                             ? `${line.suamiExpression ?? 'santai'} / ${
                                 line.istriExpression ?? 'smirk'
                               }`

@@ -5,7 +5,9 @@ import type {
   ComicProject,
   DialogueLine,
   IstriExpression,
+  JakaExpression,
   NadiaExpression,
+  PocongExpression,
   RakaExpression,
   StageAspectRatio,
   SuamiExpression,
@@ -41,6 +43,26 @@ export const STAGE_ASSETS = {
       alt: 'Latar ruang keluarga Indonesia bergaya komik 2D dengan sofa dan cermin berdiri',
       label: 'Ruang Keluarga',
     },
+    'bedroom-night': {
+      src: '/src/assets/images/kamar_tidur_malam_bg_1796945797875.jpg',
+      alt: 'Latar kamar tidur rumah Indonesia pukul 02.13 malam dengan pencahayaan kebiruan redup',
+      label: 'Kamar Malam 02:13',
+    },
+    'under-bed-dark': {
+      src: '/src/assets/images/bawah_ranjang_horor_bg_1796945798856.jpg',
+      alt: 'Sudut kamera rendah menyorot bayangan gelap di bawah tempat tidur tengah malam',
+      label: 'Bawah Tempat Tidur',
+    },
+    'pos-ronda': {
+      src: '/src/assets/images/pos_ronda_malam_bg_1796947813953.jpg',
+      alt: 'Latar Pos Ronda kayu kampung Indonesia tengah malam dengan kentongan bambu dan termos kopi',
+      label: 'Pos Ronda Malam',
+    },
+    'gang-pisang': {
+      src: '/src/assets/images/gang_pohon_pisang_bg_1796947814211.jpg',
+      alt: 'Latar gang kampung berkabut malam hari di samping pohon pisang dan gerobak gorengan menyala',
+      label: 'Gang Pohon Pisang',
+    },
   } satisfies Record<BackgroundScene, { src: string; alt: string; label: string }>,
   objectShots: {
     'object-book': {
@@ -63,6 +85,11 @@ export const STAGE_ASSETS = {
       alt: 'Shot sudut bawah lampu gantung perpustakaan yang berkedip remang di atas rak buku B-4',
       label: 'Lampu Lorong Rak B-4',
     },
+    'object-phone': {
+      src: '/src/assets/images/shot_hp_dering_istri_1796945798498.jpg',
+      alt: 'Shot jarak dekat layar ponsel berdering di kamar gelap menampilkan panggilan masuk ISTRI',
+      label: 'Layar HP · Panggilan Masuk ISTRI',
+    },
   },
   rakaSprites: {
     panic: '/src/assets/images/character_raka_comic_1796935190709.jpg',
@@ -83,6 +110,8 @@ export const STAGE_ASSETS = {
     canggung: '/src/assets/images/char_suami_canggung_1796944204936.jpg',
     'sok-bijak': '/src/assets/images/char_suami_sok_bijak_1796944205980.jpg',
     pasrah: '/src/assets/images/char_suami_pasrah_1796944206187.jpg',
+    ketakutan: '/src/assets/images/char_suami_horor_ketakutan_1796945798602.jpg',
+    berbisik: '/src/assets/images/char_suami_horor_ketakutan_1796945798602.jpg',
   } satisfies Record<SuamiExpression, string>,
   istriSprites: {
     melotot: '/src/assets/images/char_istri_melotot_1796941829660.jpg',
@@ -90,7 +119,19 @@ export const STAGE_ASSETS = {
     awww: '/src/assets/images/char_istri_awww_1796944207441.jpg',
     curiga: '/src/assets/images/char_istri_curiga_1796944206410.jpg',
     kesal: '/src/assets/images/char_istri_kesal_1796944205892.jpg',
+    pucat: '/src/assets/images/char_istri_pucat_takut_1796945799898.jpg',
+    'teror-senyum': '/src/assets/images/char_perempuan_misterius_hitam_1796945801040.jpg',
   } satisfies Record<IstriExpression, string>,
+  jakaSprites: {
+    panik: '/src/assets/images/char_jaka_ronda_panik_1796947812754.jpg',
+    ketakutan: '/src/assets/images/char_jaka_ronda_panik_1796947812754.jpg',
+    'sok-berani': '/src/assets/images/char_jaka_ronda_sok_berani_1796947814264.jpg',
+    santai: '/src/assets/images/char_jaka_ronda_sok_berani_1796947814264.jpg',
+  } satisfies Record<JakaExpression, string>,
+  pocongSprites: {
+    galau: '/src/assets/images/char_pocong_galau_kocak_1796947814583.jpg',
+    cengengesan: '/src/assets/images/char_pocong_cengengesan_kocak_1796947815744.jpg',
+  } satisfies Record<PocongExpression, string>,
 } as const;
 
 type ObjectShotKey = keyof typeof STAGE_ASSETS.objectShots;
@@ -100,7 +141,8 @@ export function isObjectShot(shot: CameraShotType): shot is ObjectShotKey {
     shot === 'object-book' ||
     shot === 'object-printer' ||
     shot === 'object-pdf' ||
-    shot === 'object-lamp'
+    shot === 'object-lamp' ||
+    shot === 'object-phone'
   );
 }
 
@@ -111,7 +153,11 @@ export function resolveLineSprites(
   if (castMode === 'pasutri') {
     const suamiExpr: SuamiExpression =
       line.suamiExpression ??
-      (line.mood === 'kabur'
+      (line.mood === 'ketakutan' || line.mood === 'scared'
+        ? 'ketakutan'
+        : line.mood === 'berbisik'
+        ? 'berbisik'
+        : line.mood === 'kabur'
         ? 'kabur'
         : line.mood === 'panik' || line.mood === 'panic'
         ? 'panik'
@@ -124,7 +170,11 @@ export function resolveLineSprites(
         : 'santai');
     const istriExpr: IstriExpression =
       line.istriExpression ??
-      (line.mood === 'glare' || line.mood === 'melotot'
+      (line.mood === 'teror-senyum'
+        ? 'teror-senyum'
+        : line.mood === 'pucat' || line.mood === 'telepon'
+        ? 'pucat'
+        : line.mood === 'glare' || line.mood === 'melotot'
         ? 'melotot'
         : line.mood === 'curiga'
         ? 'curiga'
@@ -136,6 +186,29 @@ export function resolveLineSprites(
     return {
       leftSrc: STAGE_ASSETS.suamiSprites[suamiExpr],
       rightSrc: STAGE_ASSETS.istriSprites[istriExpr],
+    };
+  }
+
+  if (castMode === 'horor-kocak') {
+    const jakaExpr: JakaExpression =
+      line.jakaExpression ??
+      (line.mood === 'panik' || line.mood === 'panic'
+        ? 'panik'
+        : line.mood === 'ketakutan' || line.mood === 'scared'
+        ? 'ketakutan'
+        : line.mood === 'santai'
+        ? 'santai'
+        : 'sok-berani');
+    const pocongExpr: PocongExpression =
+      line.pocongExpression ??
+      (line.mood === 'cengengesan' ||
+      line.mood === 'kesal-kocak' ||
+      line.mood === 'punchline'
+        ? 'cengengesan'
+        : 'galau');
+    return {
+      leftSrc: STAGE_ASSETS.jakaSprites[jakaExpr],
+      rightSrc: STAGE_ASSETS.pocongSprites[pocongExpr],
     };
   }
 
@@ -177,6 +250,8 @@ export function CharacterStage({
         ...Object.values(STAGE_ASSETS.nadiaSprites),
         ...Object.values(STAGE_ASSETS.suamiSprites),
         ...Object.values(STAGE_ASSETS.istriSprites),
+        ...Object.values(STAGE_ASSETS.jakaSprites),
+        ...Object.values(STAGE_ASSETS.pocongSprites),
       ])
     );
 
@@ -199,6 +274,7 @@ export function CharacterStage({
   const cameraShot = currentLine.cameraShot ?? 'wide';
   const objectInsertMode = isObjectShot(cameraShot);
   const isPasutri = project.castMode === 'pasutri';
+  const isHororKocak = project.castMode === 'horor-kocak';
 
   const isLeftSpeaking =
     showBubble &&
@@ -228,9 +304,29 @@ export function CharacterStage({
 
   const rakaExpr = currentLine.rakaExpression;
   const nadiaExpr = currentLine.nadiaExpression;
+  const jakaExpr: JakaExpression =
+    currentLine.jakaExpression ??
+    (currentLine.mood === 'panik' || currentLine.mood === 'panic'
+      ? 'panik'
+      : currentLine.mood === 'ketakutan' || currentLine.mood === 'scared'
+      ? 'ketakutan'
+      : currentLine.mood === 'santai'
+      ? 'santai'
+      : 'sok-berani');
+  const pocongExpr: PocongExpression =
+    currentLine.pocongExpression ??
+    (currentLine.mood === 'cengengesan' ||
+    currentLine.mood === 'kesal-kocak' ||
+    currentLine.mood === 'punchline'
+      ? 'cengengesan'
+      : 'galau');
   const suamiExpr: SuamiExpression =
     currentLine.suamiExpression ??
-    (currentLine.mood === 'kabur'
+    (currentLine.mood === 'ketakutan' || currentLine.mood === 'scared'
+      ? 'ketakutan'
+      : currentLine.mood === 'berbisik'
+      ? 'berbisik'
+      : currentLine.mood === 'kabur'
       ? 'kabur'
       : currentLine.mood === 'panik' || currentLine.mood === 'panic'
       ? 'panik'
@@ -243,7 +339,11 @@ export function CharacterStage({
       : 'santai');
   const istriExpr: IstriExpression =
     currentLine.istriExpression ??
-    (currentLine.mood === 'glare' || currentLine.mood === 'melotot'
+    (currentLine.mood === 'teror-senyum'
+      ? 'teror-senyum'
+      : currentLine.mood === 'pucat' || currentLine.mood === 'telepon'
+      ? 'pucat'
+      : currentLine.mood === 'glare' || currentLine.mood === 'melotot'
       ? 'melotot'
       : currentLine.mood === 'curiga'
       ? 'curiga'
@@ -252,6 +352,21 @@ export function CharacterStage({
       : currentLine.mood === 'awww'
       ? 'awww'
       : 'smirk');
+
+  const isHorrorNight =
+    currentLine.backsound === 'horror-night' ||
+    background === 'bedroom-night' ||
+    background === 'under-bed-dark' ||
+    background === 'pos-ronda' ||
+    background === 'gang-pisang' ||
+    (!isHororKocak &&
+      (suamiExpr === 'ketakutan' ||
+        suamiExpr === 'berbisik' ||
+        istriExpr === 'pucat' ||
+        istriExpr === 'teror-senyum'));
+  const isBlackout = Boolean(currentLine.blackoutScreen);
+  const isSlowUnderBedPan =
+    currentLine.stageAction === 'lihat-bawah-ranjang';
 
   const isKaburEnding =
     isPasutri &&
@@ -266,8 +381,17 @@ export function CharacterStage({
       (isRightSpeaking && istriExpr === 'melotot'));
 
   const leftAnimClass = (() => {
+    if (isHororKocak) {
+      if (jakaExpr === 'panik') return 'anim-raka-panic';
+      if (jakaExpr === 'ketakutan') return 'anim-suami-ketakutan';
+      if (isLeftSpeaking && jakaExpr === 'sok-berani') return 'anim-jaka-swagger';
+      if (isLeftSpeaking) return 'anim-suami-santai';
+      return 'anim-char-idle-raka';
+    }
     if (isPasutri) {
       if (isKaburEnding) return 'anim-suami-kabur';
+      if (suamiExpr === 'ketakutan') return 'anim-suami-ketakutan';
+      if (suamiExpr === 'berbisik') return 'anim-suami-berbisik';
       if (suamiExpr === 'panik') return 'anim-raka-panic';
       if (suamiExpr === 'canggung') return 'anim-raka-sheepish';
       if (suamiExpr === 'sok-bijak') return 'anim-suami-sok-bijak';
@@ -288,7 +412,19 @@ export function CharacterStage({
   })();
 
   const rightAnimClass = (() => {
+    if (isHororKocak) {
+      if (
+        currentLine.introSfx === 'pocong-loncat' ||
+        (isRightSpeaking && pocongExpr === 'cengengesan')
+      ) {
+        return 'anim-pocong-hop';
+      }
+      if (isRightSpeaking) return 'anim-nadia-smirk';
+      return 'anim-char-idle-nadia';
+    }
     if (isPasutri) {
+      if (istriExpr === 'teror-senyum') return 'anim-perempuan-teror';
+      if (istriExpr === 'pucat') return 'anim-istri-pucat';
       if (isRightSpeaking && istriExpr === 'melotot') return 'anim-istri-melotot';
       if (isRightSpeaking && istriExpr === 'awww') return 'anim-istri-awww';
       if (istriExpr === 'curiga') return 'anim-istri-curiga';
@@ -313,12 +449,14 @@ export function CharacterStage({
     const isZoomLeft =
       cameraShot === 'closeup-raka' ||
       cameraShot === 'closeup-suami' ||
+      cameraShot === 'closeup-jaka' ||
       ((cameraShot === 'punchline-zoom' || cameraShot === 'camera-fourth-wall') &&
         isLeftCharacterSpeaker(currentLine.speaker));
 
     const isZoomRight =
       cameraShot === 'closeup-nadia' ||
       cameraShot === 'closeup-istri' ||
+      cameraShot === 'closeup-pocong' ||
       (cameraShot === 'punchline-zoom' &&
         isRightCharacterSpeaker(currentLine.speaker));
 
@@ -369,23 +507,51 @@ export function CharacterStage({
     ? STAGE_ASSETS.objectShots[cameraShot]
     : null;
 
-  const activeSpeakerName = isLeftCharacterSpeaker(currentLine.speaker)
-    ? project.leftCharacter.name
-    : isRightCharacterSpeaker(currentLine.speaker)
-    ? project.rightCharacter.name
-    : '';
+  const activeSpeakerName =
+    currentLine.speakerDisplayOverride ||
+    (isLeftCharacterSpeaker(currentLine.speaker)
+      ? project.leftCharacter.name
+      : isRightCharacterSpeaker(currentLine.speaker)
+      ? project.rightCharacter.name
+      : '');
 
   return (
     <div
-      className={`relative overflow-hidden rounded-xl border-[3px] border-[#18181B] bg-[#E8E2D5] shadow-[6px_6px_0px_#18181B] transition-[max-width] duration-200 ${
+      className={`relative overflow-hidden rounded-xl border-[3px] border-[#18181B] shadow-[6px_6px_0px_#18181B] transition-[max-width] duration-200 ${
+        isBlackout
+          ? 'bg-[#040406]'
+          : isHorrorNight
+          ? 'bg-[#0B1324]'
+          : 'bg-[#E8E2D5]'
+      } ${
         isVertical
           ? 'mx-auto w-full max-w-[400px] sm:max-w-[420px] aspect-[9/16]'
           : 'w-full aspect-[16/9]'
       }`}
     >
-      {objectInsertMode && activeObjectShot ? (
+      {isBlackout ? (
         /* ============================================================
-           CONTEXTUAL OBJECT INSERT SHOT (BOOK / PRINTER / PDF / LAMP)
+           CUT TO BLACK (2-SECOND BLACK SCREEN BEFORE WHISPERED ENDING)
+           ============================================================ */
+        <div
+          className="absolute inset-0 z-10 bg-[#040406] select-none"
+          aria-label="Layar gelap sebelum suara bisikan terakhir"
+        >
+          <div
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_40%,rgba(0,0,0,0.9)_100%)]"
+            aria-hidden="true"
+          />
+          {isPrePause && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="font-mono text-[11px] uppercase tracking-[0.3em] text-white/30">
+                CUT TO BLACK
+              </span>
+            </div>
+          )}
+        </div>
+      ) : objectInsertMode && activeObjectShot ? (
+        /* ============================================================
+           CONTEXTUAL OBJECT INSERT SHOT (BOOK / PRINTER / PDF / LAMP / PHONE)
            ============================================================ */
         <>
           <div className="absolute inset-0 z-10 overflow-hidden select-none">
@@ -397,7 +563,7 @@ export function CharacterStage({
               className="anim-object-push h-full w-full object-cover object-center pointer-events-none"
             />
             <div
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/15"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/20"
               aria-hidden="true"
             />
           </div>
@@ -407,7 +573,9 @@ export function CharacterStage({
               <div
                 className={`absolute bottom-3 ${
                   isLeftSpeaking ? 'left-3' : 'right-3'
-                } h-24 w-24 sm:h-28 sm:w-28 overflow-hidden rounded-xl border-[3px] border-[#18181B] bg-[#FAF8F3] shadow-[3px_4px_0px_#18181B]`}
+                } h-24 w-24 sm:h-28 sm:w-28 overflow-hidden rounded-xl border-[3px] border-[#18181B] ${
+                  isHorrorNight ? 'bg-[#0F172A]' : 'bg-[#FAF8F3]'
+                } shadow-[3px_4px_0px_#18181B]`}
               >
                 <img
                   src={isLeftSpeaking ? leftSrc : rightSrc}
@@ -439,10 +607,10 @@ export function CharacterStage({
            ============================================================ */
         <div
           style={cameraRigStyle}
-          className="absolute inset-0 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          className="absolute inset-0 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]"
         >
           {/* LAYER 1 (z-10): Static Backdrop */}
-          <div className="absolute inset-0 z-10 select-none">
+          <div className="absolute inset-0 z-10 select-none overflow-hidden">
             {!bgError[background] ? (
               <img
                 key={background}
@@ -453,7 +621,11 @@ export function CharacterStage({
                   setBgError((prev) => ({ ...prev, [background]: true }))
                 }
                 className={`h-full w-full object-cover object-center pointer-events-none transition-[filter] duration-300 ${
-                  currentLine.backsound === 'suspense'
+                  isSlowUnderBedPan ? 'anim-horror-pan' : ''
+                } ${
+                  isHorrorNight
+                    ? 'brightness-[0.86] contrast-[1.12] saturate-[0.88]'
+                    : currentLine.backsound === 'suspense'
                     ? 'brightness-[0.82] contrast-[1.06]'
                     : isMelototShock
                     ? 'contrast-[1.08] saturate-[1.08]'
@@ -467,8 +639,14 @@ export function CharacterStage({
                 </span>
               </div>
             )}
+            {isHorrorNight && (
+              <div
+                className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_40%,rgba(30,58,138,0.12)_0%,rgba(2,6,23,0.52)_100%)]"
+                aria-hidden="true"
+              />
+            )}
             <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/30 via-black/10 to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/40 via-black/15 to-transparent"
               aria-hidden="true"
             />
           </div>
@@ -496,7 +674,8 @@ export function CharacterStage({
                 {isLeftSpeaking &&
                   (rakaExpr === 'panic' ||
                     rakaExpr === 'dramatic' ||
-                    suamiExpr === 'panik') && (
+                    suamiExpr === 'panik' ||
+                    (isHororKocak && jakaExpr === 'panik')) && (
                     <svg
                       className="anim-comic-accent pointer-events-none absolute -top-3 right-[12%] h-10 w-10 text-[#D9482B]"
                       viewBox="0 0 40 40"
@@ -512,7 +691,9 @@ export function CharacterStage({
                     </svg>
                   )}
 
-                {!isPasutri && rakaExpr === 'scared' && (
+                {!isPasutri &&
+                  (rakaExpr === 'scared' ||
+                    (isHororKocak && jakaExpr === 'ketakutan')) && (
                   <svg
                     className="anim-comic-accent pointer-events-none absolute top-[8%] left-[14%] h-9 w-9 text-[#38BDF8]"
                     viewBox="0 0 36 36"
@@ -532,7 +713,11 @@ export function CharacterStage({
                   <img
                     src={leftSrc}
                     alt={`${project.leftCharacter.name} (${
-                      isPasutri ? suamiExpr : rakaExpr
+                      isHororKocak
+                        ? jakaExpr
+                        : isPasutri
+                        ? suamiExpr
+                        : rakaExpr
                     })`}
                     referrerPolicy="no-referrer"
                     onError={() => setLeftError(true)}
@@ -619,7 +804,11 @@ export function CharacterStage({
                   <img
                     src={rightSrc}
                     alt={`${project.rightCharacter.name} (${
-                      isPasutri ? istriExpr : nadiaExpr
+                      isHororKocak
+                        ? pocongExpr
+                        : isPasutri
+                        ? istriExpr
+                        : nadiaExpr
                     })`}
                     referrerPolicy="no-referrer"
                     onError={() => setRightError(true)}
@@ -695,8 +884,8 @@ export function CharacterStage({
         />
       )}
 
-      {/* Comedic 1-2s Pre-Punchline Anticipation Beat ("..." pause before answer) */}
-      {isPrePause && (isLeftPending || isRightPending) && (
+      {/* Comedic 1-2s Pre-Punchline Anticipation Beat ("..." pause before answer) — hidden on blackout */}
+      {isPrePause && !isBlackout && (isLeftPending || isRightPending) && (
         <div
           className={`pointer-events-none absolute z-30 ${
             isVertical
@@ -724,7 +913,7 @@ export function CharacterStage({
       )}
 
       {/* Silent / Awkward / Ending Comic Onomatopoeia outside zoom rig so it stays centered */}
-      {!objectInsertMode && isSilentBeat && currentLine.sfxCue && (
+      {!objectInsertMode && !isBlackout && isSilentBeat && currentLine.sfxCue && (
         <div
           className={`pointer-events-none absolute inset-x-0 z-25 flex justify-center px-4 text-center ${
             currentLine.endingCardText
@@ -742,15 +931,27 @@ export function CharacterStage({
         </div>
       )}
 
-      {/* Ending Punchline Text Card Overlay */}
-      {currentLine.endingCardText && (
+      {/* Ending Punchline / Horror Twist Text Card Overlay */}
+      {currentLine.endingCardText && (!isBlackout || !isPrePause) && (
         <div
           className={`pointer-events-none absolute inset-x-4 z-35 flex justify-center ${
-            isVertical ? 'top-[23%]' : 'top-[22%]'
+            isBlackout
+              ? isVertical
+                ? 'bottom-[15%]'
+                : 'bottom-[13%]'
+              : isVertical
+              ? 'top-[23%]'
+              : 'top-[22%]'
           }`}
         >
-          <div className="max-w-[92%] rounded-2xl border-[3px] border-[#18181B] bg-[#FFFDF4] px-5 py-4 text-center shadow-[5px_6px_0px_#18181B]">
-            <p className="font-display text-base sm:text-xl font-extrabold leading-snug tracking-tight text-[#18181B]">
+          <div
+            className={`max-w-[92%] rounded-2xl border-[3px] px-5 py-4 text-center ${
+              isBlackout
+                ? 'border-[#DC2626]/70 bg-[#0B0D12] text-[#F8FAFC] shadow-[0_12px_36px_rgba(220,38,38,0.22)]'
+                : 'border-[#18181B] bg-[#FFFDF4] text-[#18181B] shadow-[5px_6px_0px_#18181B]'
+            }`}
+          >
+            <p className="font-display text-base sm:text-xl font-extrabold leading-snug tracking-tight">
               {currentLine.endingCardText}
             </p>
           </div>
@@ -767,10 +968,10 @@ export function CharacterStage({
         mood={currentLine.mood}
         cameraShot={cameraShot}
         text={currentLine.text}
-        sfxCue={currentLine.sfxCue}
         visible={showBubble && !isPrePause}
         aspectRatio={aspectRatio}
         activeWordIndex={activeWordIndex}
+        hideTail={isBlackout}
       />
     </div>
   );

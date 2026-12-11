@@ -1,5 +1,7 @@
 import type { ComicProject } from '../types/dialogue';
 import { COMEDY_SCRIPT } from './comedyScript';
+import { HOROR_KOCAK_SCRIPT } from './hororKocakScript';
+import { JANGAN_LIHAT_BELAKANG_SCRIPT } from './janganLihatBelakangScript';
 import { SUAMI_SELALU_SALAH_SCRIPT } from './suamiIstriScript';
 import { SUAMI_PALING_JUJUR_SCRIPT } from './suamiJujurScript';
 
@@ -143,4 +145,104 @@ export const BUILTIN_PROJECTS: ComicProject[] = [
       'Ending ditutup lemparan bantal, suami kabur, dan kartu teks: "MENIKAH: TEMPAT DI MANA KEJUJURAN PUNYA KONSEKUENSI! 🤣"',
     ],
   },
+  {
+    id: 'jangan-lihat-ke-belakang',
+    projectNumber: 4,
+    title: 'Jangan Lihat ke Belakang!',
+    subtitle: 'Horor misteri psikologis ±60 detik di tengah malam — suara misterius dari dapur hingga plot twist yang bikin merinding.',
+    genre: 'Horor Misteri · Plot Twist',
+    durationLabel: '±60 detik',
+    defaultAspectRatio: '9:16',
+    castMode: 'pasutri',
+    leftCharacter: {
+      id: 'suami',
+      name: 'Suami',
+      tagline: 'Berusaha menenangkan istri, lalu gemetar menghadapi teror nyata',
+      defaultGeminiVoice: 'Charon',
+      accentColor: '#38BDF8',
+    },
+    rightCharacter: {
+      id: 'istri',
+      name: 'Istri',
+      tagline: 'Wajah pucat ketakutan — sebelum senyum lebar dengan mata berubah hitam',
+      defaultGeminiVoice: 'Leda',
+      accentColor: '#DC2626',
+    },
+    scenes: [
+      {
+        id: 'bedroom-night',
+        label: 'Scene 1 · Suara dari Dapur',
+        shortLabel: 'Scene 1 · Dapur',
+        src: '/src/assets/images/kamar_tidur_malam_bg_1796945797875.jpg',
+        alt: 'Kamar tidur rumah Indonesia pukul 02.13 malam dengan pencahayaan kebiruan redup dan pintu mengarah ke dapur gelap',
+      },
+      {
+        id: 'under-bed-dark',
+        label: 'Scene 2 · Yang Berbaring Bersamamu',
+        shortLabel: 'Scene 2 · Bawah Ranjang',
+        src: '/src/assets/images/bawah_ranjang_horor_bg_1796945798856.jpg',
+        alt: 'Sudut kamera rendah menyorot bayangan gelap di bawah tempat tidur tengah malam',
+      },
+    ],
+    lines: JANGAN_LIHAT_BELAKANG_SCRIPT,
+    socialCaption:
+      'Jangan pernah menganggap kamu tidur sendirian... karena terkadang, sesuatu yang menemanimu justru bukan manusia. 👁️',
+    directionNotes: [
+      'Scene 1: Lampu kamar redup, pencahayaan kebiruan pukul 02.13 malam, dengan suara jam berdetak dan piring jatuh dari dapur.',
+      'Scene 2: Kamera bergerak lambat mengarah ke bawah tempat tidur, close-up ekspresi ketakutan dan wajah pucat.',
+      'Gunakan musik ambient mencekam, lalu hentikan musik sesaat ketika HP suami berdering menampilkan penelepon "ISTRI".',
+      'Plot twist utama: Sosok istri yang sejak tadi berdiri di samping suami bukan istrinya — tersenyum lebar dengan mata berubah hitam.',
+      'Ending: Cut to black selama 2 detik penuh sebelum suara bisikan: "Sekarang... jangan bangunkan istrimu."',
+    ],
+  },
+  {
+    id: 'pocong-nyasar-pos-ronda',
+    projectNumber: 5,
+    title: 'Pocong Nyasar di Pos Ronda!',
+    subtitle: 'Horor kocak ±60 detik di malam ronda RT 04 — dari kaget setengah mati hingga curhat pohon pisang dan tahu bulat.',
+    genre: 'Horor Kocak · Komedi Tengah Malam',
+    durationLabel: '±60 detik',
+    defaultAspectRatio: '9:16',
+    castMode: 'horor-kocak',
+    leftCharacter: {
+      id: 'jaka',
+      name: 'Bang Jaka',
+      tagline: 'Penjaga ronda malam yang gampang panik tapi sok jago saat megang senter',
+      defaultGeminiVoice: 'Puck',
+      accentColor: '#1D4ED8',
+    },
+    rightCharacter: {
+      id: 'pocong',
+      name: 'Mas Pocong',
+      tagline: 'Pocong lokal nyasar alamat yang galau kehilangan pohon pisang & doyan tahu bulat',
+      defaultGeminiVoice: 'Charon',
+      accentColor: '#B45309',
+    },
+    scenes: [
+      {
+        id: 'pos-ronda',
+        label: 'Scene 1 · Pos Ronda Jam 01:00',
+        shortLabel: 'Pos Ronda',
+        src: '/src/assets/images/pos_ronda_malam_bg_1796947813953.jpg',
+        alt: 'Latar Pos Ronda kayu kampung Indonesia tengah malam dengan kentongan bambu, termos kopi, dan lampu kuning hangat',
+      },
+      {
+        id: 'gang-pisang',
+        label: 'Scene 2 · Gang Pohon Pisang',
+        shortLabel: 'Gang Pisang',
+        src: '/src/assets/images/gang_pohon_pisang_bg_1796947814211.jpg',
+        alt: 'Latar gang kampung berkabut malam hari di samping rumpun pohon pisang dan gerobak gorengan menyala di kejauhan',
+      },
+    ],
+    lines: HOROR_KOCAK_SCRIPT,
+    socialCaption:
+      'Awalnya merinding dengar suara lompatan jam 1 malam... eh ujungnya malah curhat soal lapak pohon pisang dan tahu bulat! 👻🥟😂\n\nTag temanmu yang kalau ronda malam lebih takut sama gorengan dingin daripada pocong!',
+    directionNotes: [
+      'Bangun atmosfer horor klasik di 10 detik pertama lewat efek suara lompatan pocong dan pukulan kentongan panik Bang Jaka.',
+      'Patahkan ketegangan dengan dialog sopan dan masalah receh Mas Pocong yang tersesat mencari rumah Pak RT.',
+      'Gunakan kontras suara Puck (Bang Jaka heboh) dan Charon (Mas Pocong berat tapi melas) agar punchline tahu bulat terasa makin absurd.',
+      'Tutup dengan efek kentongan ganda dan kartu punchline komedi-horor.',
+    ],
+  },
 ];
+

@@ -3,11 +3,22 @@ export type BackgroundScene =
   | 'library'
   | 'living-room'
   | 'dining'
-  | 'family-room';
+  | 'family-room'
+  | 'bedroom-night'
+  | 'under-bed-dark'
+  | 'pos-ronda'
+  | 'gang-pisang';
 
 export type StageAspectRatio = '16:9' | '9:16';
 
-export type SpeakerId = 'raka' | 'nadia' | 'suami' | 'istri' | 'none';
+export type SpeakerId =
+  | 'raka'
+  | 'nadia'
+  | 'suami'
+  | 'istri'
+  | 'jaka'
+  | 'pocong'
+  | 'none';
 
 export type RakaExpression = 'panic' | 'dramatic' | 'scared' | 'sheepish' | 'speak';
 export type NadiaExpression = 'deadpan' | 'smirk' | 'exasperated';
@@ -18,21 +29,32 @@ export type SuamiExpression =
   | 'kabur'
   | 'canggung'
   | 'sok-bijak'
-  | 'pasrah';
+  | 'pasrah'
+  | 'ketakutan'
+  | 'berbisik';
 export type IstriExpression =
   | 'melotot'
   | 'smirk'
   | 'awww'
   | 'curiga'
-  | 'kesal';
+  | 'kesal'
+  | 'pucat'
+  | 'teror-senyum';
+
+export type JakaExpression = 'panik' | 'ketakutan' | 'sok-berani' | 'santai';
+export type PocongExpression = 'galau' | 'cengengesan';
 
 export type CharacterMood =
   | RakaExpression
   | NadiaExpression
   | SuamiExpression
   | IstriExpression
+  | JakaExpression
+  | PocongExpression
   | 'glare'
   | 'punchline'
+  | 'telepon'
+  | 'kesal-kocak'
   | 'idle';
 
 export type CameraShotType =
@@ -41,18 +63,22 @@ export type CameraShotType =
   | 'closeup-nadia'
   | 'closeup-suami'
   | 'closeup-istri'
+  | 'closeup-jaka'
+  | 'closeup-pocong'
   | 'punchline-zoom'
   | 'camera-fourth-wall'
   | 'object-book'
   | 'object-printer'
   | 'object-pdf'
-  | 'object-lamp';
+  | 'object-lamp'
+  | 'object-phone';
 
 export type BacksoundMood =
   | 'campus'
   | 'library'
   | 'suspense'
   | 'comedy-home'
+  | 'horror-night'
   | 'none';
 
 export type SoundEffectType =
@@ -65,7 +91,14 @@ export type SoundEffectType =
   | 'mencekam'
   | 'creepy'
   | 'cricket'
-  | 'gasp';
+  | 'gasp'
+  | 'piring-pecah'
+  | 'cekikikan'
+  | 'detak-jam'
+  | 'telepon-dering'
+  | 'bisikan'
+  | 'kentongan'
+  | 'pocong-loncat';
 
 export interface DialogueLine {
   id: string;
@@ -75,6 +108,8 @@ export interface DialogueLine {
   backsound: BacksoundMood;
   cameraShot: CameraShotType;
   speaker: SpeakerId;
+  /** Optional display name override (e.g. "Suara Istri di Telepon", "PEREMPUAN MISTERIUS", "BISIKAN") */
+  speakerDisplayOverride?: string;
   mood: CharacterMood;
   /** Contextual expression shown by left character (Raka or Suami) */
   rakaExpression: RakaExpression;
@@ -84,6 +119,10 @@ export interface DialogueLine {
   suamiExpression?: SuamiExpression;
   /** Optional explicit expression for Istri in pasutri projects */
   istriExpression?: IstriExpression;
+  /** Optional explicit expression for Bang Jaka in horor-kocak projects */
+  jakaExpression?: JakaExpression;
+  /** Optional explicit expression for Mas Pocong in horor-kocak projects */
+  pocongExpression?: PocongExpression;
   /** Visual stage action cue */
   stageAction?:
     | 'main-hp'
@@ -93,14 +132,24 @@ export interface DialogueLine {
     | 'letakkan-hp'
     | 'ambil-hp'
     | 'hadap-kamera'
-    | 'lempar-bantal';
+    | 'lempar-bantal'
+    | 'tarik-tangan'
+    | 'lihat-bawah-ranjang'
+    | 'hp-berdering'
+    | 'angkat-telepon'
+    | 'senyum-hitam'
+    | 'cut-to-black';
+  /** When true, cuts the stage to pitch black (e.g. 2s blackout before whispered ending) */
+  blackoutScreen?: boolean;
+  /** When true, indicates subtle midnight clock ticking in the room */
+  ambientClockTick?: boolean;
   text: string;
   sfxCue?: string;
-  /** Optional dramatic pause (ms) BEFORE dialogue starts for comedic punchline timing */
+  /** Optional dramatic pause (ms) BEFORE dialogue starts for comedic/horror timing */
   preDelayMs?: number;
   /** Sound effect played at the start of the line */
   introSfx?: SoundEffectType;
-  /** Contextual audience/comedy reaction played right after speech ends */
+  /** Contextual audience/comedy/horror reaction played right after speech ends */
   reactionSfx?: SoundEffectType;
   /** Extra pause (ms) after narration finishes so SFX/reaction lands cleanly */
   postDelayMs: number;
@@ -132,7 +181,7 @@ export interface ComicProject {
   genre: string;
   durationLabel: string;
   defaultAspectRatio: StageAspectRatio;
-  castMode: 'campus' | 'pasutri';
+  castMode: 'campus' | 'pasutri' | 'horor-kocak';
   leftCharacter: ProjectCharacterSpec;
   rightCharacter: ProjectCharacterSpec;
   scenes: ProjectSceneSpec[];
